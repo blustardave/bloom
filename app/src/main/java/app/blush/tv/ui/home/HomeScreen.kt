@@ -799,9 +799,8 @@ fun HomeScreen(app: AppState, model: HomeModel) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     androidx.compose.runtime.SideEffect { Perf.homeRecomposed.incrementAndGet() }
-    // How posters behave under the remote, and whether the quicker movement is on (Settings → Home).
+    // How posters behave under the remote (Settings → Home).
     val tileOpen = remember { when (repo.store.tileOpen ?: if (Lite.on) "posters" else "now") { "posters" -> TilePosters; else -> TileNow } }
-    val quick = remember { repo.store.quickNav }
 
     LaunchedEffect(Unit) {
         model.leaving = false
@@ -1259,7 +1258,7 @@ fun HomeScreen(app: AppState, model: HomeModel) {
                             true
                         },
                     ) {
-                        HomeRowView(app, model, row, isFirst = index == 0, screenWidth = screenWidth, tileOpen = tileOpen, quick = quick)
+                        HomeRowView(app, model, row, isFirst = index == 0, screenWidth = screenWidth, tileOpen = tileOpen)
                     }
                 }
                 // Below the last row: a full screen of room (so the last row can be put where every other row sits, instead of stopping short
@@ -1458,7 +1457,7 @@ private fun SurpriseOptionsPanel(app: AppState, o: SurpriseOptions, onChange: (S
 
 /** One titled row of tiles. Plain on purpose: a tile does nothing until it has the remote. */
 @Composable
-private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: Boolean, screenWidth: androidx.compose.ui.unit.Dp, tileOpen: Int, quick: Boolean) {
+private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: Boolean, screenWidth: androidx.compose.ui.unit.Dp, tileOpen: Int) {
     val repo = app.repo
     val density = LocalDensity.current
     val startPx = with(density) { ContentStart.toPx() }
@@ -1540,13 +1539,12 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
         if (kotlin.math.abs(distance) > 0.5f) st.animateScrollBy(distance, tween(duration, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0.1f, 1f)))
     }
 
-    // ----- Quicker row movement (Settings → Home) -----
+    // ----- Moving along a row -----
     // The remote is moved along the row from here rather than left to find its own way. A tap is never thrown away: if the
     // tile it is heading for is not on screen yet, the press is remembered and taken the moment the tile arrives. And the
     // remote can no longer slip out to the side bar from the middle of a row when Left outruns the row.
     val dest = remember { IntArray(1) { -1 } }
     val drain = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    val tapAt = remember { LongArray(1) }
     fun keyAt(index: Int): String? {
         val chips = row.chips
         if (chips != null) return chips.getOrNull(index)?.let { "chip-${row.key}-${it.label}" }
@@ -1556,10 +1554,6 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
     fun quickMove(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         val dir = when (e.key) { Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> return false }
         val held = e.nativeKeyEvent.repeatCount > 0
-        val now = android.os.SystemClock.uptimeMillis()
-        // Presses close together (or a held key) get a slightly shorter slide.
-        val rapid = held || now - tapAt[0] < 260
-        if (!held) tapAt[0] = now
         val running = dest[0] >= 0 && drain[0]?.isActive == true
         val from = if (running) dest[0] else focusedIdx[0]
         val next = from + dir
@@ -1577,7 +1571,7 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
         if (!running && model.focus.requestKey(key)) {
             focusedIdx[0] = next
             slideJob[0]?.cancel()
-            slideJob[0] = scope.launch { alignTo(minOf(next, lastStart), if (rapid) 160 else 180) }
+            slideJob[0] = scope.launch { alignTo(minOf(next, lastStart), 160) }
             return true
         }
         // The tile isn't there to take the remote yet: remember where this run of presses is heading.
@@ -1639,27 +1633,7 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
                     // except that it stops once the last six items are showing.
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        if (quick) return@onPreviewKeyEvent quickMove(e)
-                        val next = when (e.key) { Key.DirectionRight -> focusedIdx[0] + 1; Key.DirectionLeft -> focusedIdx[0] - 1; else -> return@onPreviewKeyEvent false }
-                        // Holding Left to run back along a row stops at the first tile: only a fresh press opens the side bar from there.
-                        if (next < 0 && e.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
-                        if (next !in 0 until total) return@onPreviewKeyEvent false
-                        // Pace: focus must not run ahead of the row. If the row is still more than a slot or so (a held key) or two and
-                        // a half (taps) short of where it is heading for the tile that has the remote, the press is ignored. Going
-                        // left, the tile to move to is off to the left and not built unless the row keeps up (and the remote then
-                        // slips out to the side bar from the middle of the row), so that is kept tight. Going right, the next tile
-                        // is always on screen, so the row may be a few slots behind: this is what makes Right as quick as Left.
-                        val st = row.state
-                        val slot = with(density) { tileWidth.roundToPx() + 12.dp.roundToPx() }
-                        val behind = kotlin.math.abs(minOf(focusedIdx[0], lastStart) * slot - (st.firstVisibleItemIndex * slot + st.firstVisibleItemScrollOffset)) / slot.toFloat()
-                        val held = e.nativeKeyEvent.repeatCount > 0
-                        val limit = if (e.key == Key.DirectionRight) (if (held) 3.0f else 3.5f) else 1.2f
-                        if (behind > limit) return@onPreviewKeyEvent true
-                        // Stop the slide before this one outright (rather than letting the new one take over from it a moment later):
-                        // two scrolls and a re-anchor at the same instant is what threw the row out when presses came quickly.
-                        slideJob[0]?.cancel()
-                        slideJob[0] = scope.launch { alignTo(minOf(next, lastStart)) }
-                        false
+                        quickMove(e)
                     }
                     // (No wash over the left edge any more: there is no side bar for tiles to slide under.)
                     ,

@@ -267,11 +267,6 @@ class Store(private val prefs: Prefs) {
         get() = prefs.getString("tileOpen", null)
         set(value) = prefs.edit().apply { if (value == null) remove("tileOpen") else putString("tileOpen", value) }.apply()
 
-    /** Quicker movement along and between Home's rows (off: exactly as it was before the option existed). */
-    var quickNav: Boolean
-        get() = prefs.getBoolean("quickNav", true)
-        set(value) = prefs.edit().putBoolean("quickNav", value).apply()
-
     /** The household's own order for Home's rows, by option key. Empty: a fresh mix each day. */
     var homeRowOrder: List<String>
         get() = prefs.getString("homeRowOrder", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()

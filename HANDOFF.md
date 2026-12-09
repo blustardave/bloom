@@ -82,6 +82,14 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.189-local): one way of moving along a row
+- Removed the old Left/Right handling on Home rows (it ignored a press whenever the row was more than ~1.2 slots behind going
+  left, ~3.5 going right) and the Settings → Home switch "Quicker row movement" (`Store.quickNav`) that chose between it and
+  `quickMove`. `quickMove`, which was already the default, is now the only path: taps are remembered (up to five ahead) and
+  taken as the tiles arrive; a held key is paced by the row. Its two slide speeds (160 ms for presses under 260 ms apart,
+  180 ms otherwise) are now one, 160 ms. Tested on the stick: 4 fast Rights, 4 fast Lefts, then single presses all land exactly.
+- Owner's direction: clean up the "weird little rules and interactions" across the app (list item d/a); more to come.
+
 ### Next CI build (tested as 0.3.188-local): blank wide picture on a poster tile
 - The owner saw a poster tile open wide with no picture (plain tint) for 2 s+, with nothing in the log. Pictures were fetched
   4 at a time (`fetcherCoroutineContext`), and OkHttp's own limit is 5 per server, while Home asks for dozens at once, so the

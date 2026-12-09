@@ -513,7 +513,6 @@ private fun AppearancePane(app: AppState) {
     var genreCount by remember { mutableStateOf(store.genreRowCount) }
     var rowSize by remember { mutableStateOf(store.homeRowSize) }
     var keepPlace by remember { mutableStateOf(store.rowsRememberPlace) }
-    var quick by remember { mutableStateOf(store.quickNav) }
     var pinned by remember { mutableStateOf(store.pinnedGenres) }
     var hidden by remember { mutableStateOf(store.hiddenHomeRows) }
     val defaultOrder = remember { HomeRowOrderable.map { it.first } }
@@ -618,11 +617,6 @@ private fun AppearancePane(app: AppState) {
                 "Rows remember your place", keepPlace,
                 detail = "Coming back from a title finds each row where you left it",
                 onToggle = { keepPlace = !keepPlace; store.rowsRememberPlace = keepPlace },
-            )
-            ToggleRow(
-                "Quicker row movement", quick,
-                detail = "Rows slide faster, quick presses are never skipped, and a held Up or Down picks up speed",
-                onToggle = { quick = !quick; store.quickNav = quick },
             )
         }
         card("rows", "Home rows", note = "Select switches a row on or off. The arrows move it up or down the page.") {
@@ -919,7 +913,6 @@ private fun AboutPane(app: AppState) {
                 store.rowsRememberPlace = true
                 store.homeRowOrder = emptyList()
                 store.tileOpen = null
-                store.quickNav = true
                 HomeCache.forget(app.repo)
                 app.homeChanged = true
                 note = "Home is back to normal. It rebuilds next time you open it."
