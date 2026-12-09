@@ -502,6 +502,8 @@ internal fun PreviewOverlay(preview: PreviewController, repo: Repo) {
                 }
                 .graphicsLayer {
                     alpha = preview.video.value
+                    // Faded draw by draw rather than via an offscreen picture of the clip (see the row fade on Home).
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
                     clip = true
                 },

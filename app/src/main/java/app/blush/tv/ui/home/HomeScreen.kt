@@ -991,12 +991,13 @@ fun HomeScreen(app: AppState, model: HomeModel) {
     val hero = model.featured.getOrNull(model.heroIndex)
     val heroOn = model.featured.isNotEmpty()
     val heroPx = with(density) { LocalWindowInfo.current.containerSize.let { it.width to it.height } }
+    val pageArgb = Blush.colors.background.let { c -> android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()) }
     // A title only becomes the one shown once its artwork and logo are loaded (4 s at most), so picture, logo, text and buttons
     // change at the same moment; the title after it is then loaded in the background, ready.
     suspend fun warm(item: BaseItemDto) {
         val loader = coil3.SingletonImageLoader.get(context)
         coroutineScope {
-            repo.backdropUrl(item)?.let { url -> launch { logged("HomeScreen.prefetchHero") { loader.execute(heroRequest(context, url, heroPx)) } } }
+            repo.backdropUrl(item)?.let { url -> launch { logged("HomeScreen.prefetchHero") { loader.execute(heroRequest(context, url, heroPx, pageArgb)) } } }
             repo.logoUrl(item)?.let { url -> launch { logged("HomeScreen.prefetchHero") { prepareLogo(context, url) } } }
         }
     }
@@ -1186,24 +1187,10 @@ fun HomeScreen(app: AppState, model: HomeModel) {
     ) {
         if (heroOn) {
             // The banner's artwork. It scrolls up with the page as one piece (a translation of its own layer, which costs the
-            // page nothing to draw again), so moving down to the rows is a single smooth slide, and it melts into the plain
-            // background at its bottom edge.
-            Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationY = -heroScroll.toFloat()
-                    // Picture and both gradients are flattened into one texture, so scrolling the page only slides that texture
-                    // (one pass) instead of drawing a full-screen picture and two full-screen gradients again every frame.
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                },
-            ) {
+            // page nothing to draw again), so moving down to the rows is a single smooth slide. The shades that melt it into the
+            // page are drawn into the picture itself as it loads (see BannerShade), so this is one full-screen paint a frame.
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = -heroScroll.toFloat() }) {
                 HeroBackdrop(model.shownHero?.let { repo.backdropUrl(it) }, heroPx)
-                val page = Blush.colors.background
-                Box(
-                    Modifier.fillMaxSize().drawBehind {
-                        drawRect(Brush.horizontalGradient(0f to page.copy(alpha = 0.95f), 0.42f to page.copy(alpha = 0.55f), 0.75f to androidx.compose.ui.graphics.Color.Transparent))
-                        drawRect(Brush.verticalGradient(0.45f to androidx.compose.ui.graphics.Color.Transparent, 0.78f to page.copy(alpha = 0.85f), 1f to page))
-                    },
-                )
             }
             // Banner text and buttons, moving up with the page.
             Box(
@@ -1633,7 +1620,13 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
     val fadeIn = remember { if (model.rows.indexOf(row) in 0..4 && model.revealed.add(row.key)) androidx.compose.animation.core.Animatable(0f) else null }
     if (fadeIn != null) LaunchedEffect(Unit) { delay(model.rows.indexOf(row).coerceAtLeast(0) * 110L); fadeIn.animateTo(1f, tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
     Column(
-        modifier = if (fadeIn != null) Modifier.graphicsLayer { alpha = fadeIn.value } else Modifier,
+        // The fade is applied to each thing the row draws, not to a picture of the whole row: a see-through layer is otherwise
+        // drawn offscreen first, which on the stick's graphics chip made Home's first appearance run at ~35 frames a second and
+        // needed fresh graphics memory for every row.
+        modifier = if (fadeIn != null) Modifier.graphicsLayer {
+            alpha = fadeIn.value
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        } else Modifier,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (row.title.isNotBlank()) Text(row.title, style = BlushType.rowHeader, modifier = Modifier.padding(start = ContentStart))

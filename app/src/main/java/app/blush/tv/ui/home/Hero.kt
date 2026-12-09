@@ -1,5 +1,8 @@
 package app.blush.tv.ui.home
 
+import coil3.request.transformations
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.Crossfade
 import app.blush.tv.data.logged
 import androidx.compose.animation.core.Animatable
@@ -87,9 +90,49 @@ internal val HeroHeight = 456.dp
 /** How long a title stays in the banner before the next one (the active dot fills up over this long). */
 internal const val HeroRotateMs = 9_000L
 
-/** The banner artwork request, sized to the screen; the same one is used to pre-load it. */
-internal fun heroRequest(context: android.content.Context, url: String, sizePx: Pair<Int, Int>) =
-    coil3.request.ImageRequest.Builder(context).data(url).size(sizePx.first, sizePx.second).build()
+/**
+ * The banner artwork request, sized to the screen, with the banner's shading drawn into the picture (see [BannerShade]);
+ * the same one is used to pre-load it. [page] is the page colour the shading melts into.
+ */
+internal fun heroRequest(context: android.content.Context, url: String, sizePx: Pair<Int, Int>, page: Int) =
+    coil3.request.ImageRequest.Builder(context).data(url).size(sizePx.first, sizePx.second)
+        .scale(coil3.size.Scale.FILL)
+        .transformations(BannerShade(page))
+        .build()
+
+/**
+ * The banner picture, cropped to the screen, with the two shades that melt it into the page (dark at the left behind the text,
+ * and towards the bottom) drawn into it once, as it loads, in the background.
+ *
+ * They used to be drawn over it on every frame, and the picture, both shades and the picture fading in on top were painted
+ * into an offscreen copy first: five full-screen paints a frame whenever the banner changed (at start-up and every 9 s), which
+ * the stick's graphics chip managed at only ~35 frames a second. Baked in, a change is two paints. The result looks the
+ * same: the shades sit over both pictures equally, so fading one shaded picture into another is the same as shading the fade.
+ */
+private class BannerShade(private val page: Int) : coil3.transform.Transformation() {
+    override val cacheKey = "banner-shade-$page"
+
+    override suspend fun transform(input: android.graphics.Bitmap, size: coil3.size.Size): android.graphics.Bitmap {
+        val w = size.width.let { (it as? coil3.size.Dimension.Pixels)?.px } ?: input.width
+        val h = size.height.let { (it as? coil3.size.Dimension.Pixels)?.px } ?: input.height
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        // Cropped to fill, centred (as the banner used to show it).
+        val scale = maxOf(w / input.width.toFloat(), h / input.height.toFloat())
+        val dw = input.width * scale; val dh = input.height * scale
+        val left = (w - dw) / 2f; val top = (h - dh) / 2f
+        canvas.drawBitmap(input, null, android.graphics.RectF(left, top, left + dw, top + dh), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        fun page(alpha: Float) = (page and 0x00FFFFFF) or ((alpha * 255f).roundToInt() shl 24)
+        val clear = 0 // Compose's Color.Transparent, which the shades used
+        val paint = android.graphics.Paint()
+        paint.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(page(0.95f), page(0.55f), clear), floatArrayOf(0f, 0.42f, 0.75f), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(clear, page(0.85f), page(1f)), floatArrayOf(0.45f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        // Handed over as a picture already in graphics memory, so it isn't uploaded in the middle of a frame.
+        return out.copy(android.graphics.Bitmap.Config.HARDWARE, false)?.also { out.recycle() } ?: out
+    }
+}
 
 /** One picture layer of the banner artwork. */
 private class BackdropLayer {
@@ -108,6 +151,7 @@ internal fun HeroBackdrop(url: String?, sizePx: Pair<Int, Int>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val layers = remember { listOf(BackdropLayer(), BackdropLayer()) }
+    val page = app.blush.tv.ui.theme.Blush.colors.background.toArgb()
     var top by remember { mutableIntStateOf(-1) }
     LaunchedEffect(url) {
         if (url == null || (top >= 0 && layers[top].url == url)) return@LaunchedEffect
@@ -125,7 +169,7 @@ internal fun HeroBackdrop(url: String?, sizePx: Pair<Int, Int>) {
         layers.forEach { layer ->
             val u = layer.url ?: return@forEach
             // Exactly the request the banner pre-loads with, so it comes straight from memory.
-            val request = remember(u) { heroRequest(context, u, sizePx) }
+            val request = remember(u, page) { heroRequest(context, u, sizePx, page) }
             coil3.compose.AsyncImage(
                 model = request,
                 contentDescription = null,

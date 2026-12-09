@@ -82,6 +82,17 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.187-local): Home sluggish for the first minute after starting
+- Traced a fresh start (atrace from `am start` through the profile pick and Home moves). Home's first appearance ran ~20
+  frames at ~28 ms in a row, the main thread waiting on the graphics chip each time; another frame stalled 320 ms allocating
+  graphics memory. Both came from see-through layers drawn offscreen first: the banner (picture + two full-screen shades,
+  flattened every frame, and again whenever the banner changes) and each first-screen row's fade-in.
+- Fixes: the banner's shades are now drawn into the picture once as it loads (`BannerShade`, a Coil transformation in
+  `home/Hero.kt`; the request carries the page colour), so the banner is one full-screen paint; the row fade-ins and the
+  preview clip fade with `CompositingStrategy.ModulateAlpha` (each draw faded, no offscreen copy).
+- Result over the first ~25 s from a fresh start: frames over 25 ms 31–35 → 8. First Home moves after starting: worst
+  frame 36 → 22 ms, missed deadlines 10 → 8; now about the same as once warmed up (24 ms, 7).
+
 ### Next CI build (tested as 0.3.186-local): Home tile lag, first round (owner's list item b)
 - Measured on the stick with `dumpsys gfxinfo … framestats` and `atrace` (Bloom is now `<profileable android:shell="true"/>`,
   so Compose's own trace sections and `android.os.Trace` show up; see CLAUDE.md). Steady taps along a row were fine; the
