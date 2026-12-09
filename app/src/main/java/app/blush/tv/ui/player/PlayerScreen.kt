@@ -378,6 +378,31 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         }
     }
 
+    /**
+     * Leaves the player. When the TV was switched for this video (into HDR, or to the film's refresh rate) it is switched back
+     * first, while this screen is still black: the TV blanks for a moment as it changes, and doing it after the page underneath
+     * was showing made that page flash black.
+     */
+    var videoGone by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if (leaving) return
+        player.pause()
+        stopAndReport()
+        source = null
+        val activity = context.findActivity()
+        val hdr = player.videoFormat?.colorInfo?.colorTransfer.let { it == C.COLOR_TRANSFER_ST2084 || it == C.COLOR_TRANSFER_HLG }
+        val rateSet = activity?.window?.attributes?.preferredDisplayModeId?.let { it != 0 } == true
+        if (activity == null || (!hdr && !rateSet)) { app.back(); return }
+        leaving = true
+        videoGone = true
+        scope.launch {
+            DisplayRate.reset(activity)
+            DisplayRate.awaitChange(activity, if (rateSet) 1_500L else 700L)
+            if (app.current is Route.Player) app.back()
+        }
+    }
+
     /** A title chosen from the credits tiles: the player is left for that title's page, with the watched title's page under it. */
     fun openFromCredits(target: BaseItemDto) {
         player.pause()
@@ -467,10 +492,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                     if (nextEpisode != null && repo.store.autoNextEpisode && repo.store.askStillWatching && app.unattendedEpisodes >= 2) {
                         stopAndReport()
                         stillWatching = true
-                    } else if (nextEpisode != null && repo.store.autoNextEpisode) { app.unattendedEpisodes++; playNext() } else {
-                        stopAndReport()
-                        app.back()
-                    }
+                    } else if (nextEpisode != null && repo.store.autoNextEpisode) { app.unattendedEpisodes++; playNext() } else leave()
                 }
             }
 
@@ -830,13 +852,8 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
             // Paused with the controls showing: the first Back clears them too, the second leaves.
             // Back with the controls showing always just hides them.
             controlsVisible -> { quickHide = true; controlsVisible = false }
-            else -> {
-                // Silence straight away: the player itself is only let go once the screen has finished fading out.
-                player.pause()
-                stopAndReport()
-                source = null
-                app.back()
-            }
+            // Silence straight away: the player itself is only let go once the screen has finished fading out.
+            else -> leave()
         }
     }
 
@@ -907,6 +924,8 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         AndroidView(
             update = {
                 it.keepScreenOn = !pausedLong
+                // Taken off screen when leaving after HDR, so the TV goes back to its usual picture under this black screen.
+                it.visibility = if (videoGone) android.view.View.GONE else android.view.View.VISIBLE
                 // The player draws only picture subtitles; text ones are drawn by SubtitleLayer below.
                 it.subtitleView?.visibility = if (pictureSubtitles) android.view.View.VISIBLE else android.view.View.GONE
             },
@@ -1378,7 +1397,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         if (stillWatching) {
             val next = nextEpisode
             PopupPanel(
-                onDismiss = { stillWatching = false; app.back() },
+                onDismiss = { stillWatching = false; leave() },
                 title = "Are you still watching?",
                 body = next?.let { e ->
                     val code = listOfNotNull(e.parentIndexNumber?.let { "S$it" }, e.indexNumber?.let { "E$it" }).joinToString(" ")
@@ -1390,7 +1409,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                     app.unattendedEpisodes = 0
                     playNext()
                 })
-                PopupRow("Stop", onClick = { stillWatching = false; app.back() })
+                PopupRow("Stop", onClick = { stillWatching = false; leave() })
             }
         }
     }
@@ -2127,6 +2146,23 @@ private object DisplayRate {
     }
 
     fun reset(activity: android.app.Activity) = set(activity, 0)
+
+    /** Waits (up to [maxMs]) for the TV's picture mode to change, then a moment more for it to settle. */
+    suspend fun awaitChange(activity: android.app.Activity, maxMs: Long) {
+        val dm = activity.getSystemService(android.hardware.display.DisplayManager::class.java) ?: return
+        val changed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) { changed.complete(Unit) }
+        }
+        dm.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        try {
+            if (kotlinx.coroutines.withTimeoutOrNull(maxMs) { changed.await() } != null) kotlinx.coroutines.delay(150)
+        } finally {
+            dm.unregisterDisplayListener(listener)
+        }
+    }
 
     private fun set(activity: android.app.Activity, modeId: Int) {
         val w = activity.window
