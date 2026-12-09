@@ -11,11 +11,13 @@ A Jellyfin app for Fire TV, built for a smooth, Disney+-style experience with a 
 
 ## Getting the app
 
-Every change pushed to `main` is built automatically.
+Every change to the TV app pushed to `main` is built automatically, and the newest build replaces the files on the
+**latest** release: https://github.com/blustardave/bloom/releases/tag/latest
 
-1. Open the repo on GitHub and click the **Actions** tab.
-2. Click the newest run with a green tick.
-3. Scroll to **Artifacts** and download **bloom-apks**. Unzip it to get `bloom-release.apk`.
+1. Open that page and, under **Assets**, download **bloom-release.apk**. It goes straight into Downloads, no unzipping.
+2. The same page has **Bloom-mac.zip**, the Mac app (only rebuilt when the Mac build is run by hand).
+
+The release notes say which version each file is.
 
 ## Trying it on a Mac (Android TV emulator)
 
@@ -43,14 +45,25 @@ Then on the Mac, in Terminal (the `adb` tool comes with Android Studio):
 
 ```sh
 ~/Library/Android/sdk/platform-tools/adb connect 192.168.1.50   # your Fire Stick's IP
-~/Library/Android/sdk/platform-tools/adb install -r ~/Downloads/bloom-apks/bloom-release.apk
+~/Library/Android/sdk/platform-tools/adb install -r ~/Downloads/bloom-release.apk
+~/Library/Android/sdk/platform-tools/adb shell cmd package compile -m speed -f app.blush.tv
 ```
 
 The first time, the Fire Stick asks you to allow the connection; tick **Always allow** and choose OK.
 Bloom then shows up under **Your Apps & Channels**. Installing a newer build the same way keeps your sign-in.
+The last command makes scrolling much smoother; every install undoes it, so run it after each install.
 
 ## Building locally
 
-Open the folder in Android Studio and press Run, or run `./gradlew assembleRelease`.
+Open the folder in Android Studio and press Run, or in Terminal:
+
+```sh
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # Android Studio's own Java
+./gradlew assembleRelease
+```
+
+You need a `local.properties` file with `sdk.dir=/Users/<you>/Library/Android/sdk` (Android Studio creates it; it's not
+committed). The APK lands in `app/build/outputs/apk/release/`. Local builds have version code 1, so they won't install over a
+build from the release; uninstall first if you really want one on the Fire Stick (that loses sign-in and settings).
 
 Manrope font © The Manrope Project Authors, used under the SIL Open Font License (see `licenses/`).
