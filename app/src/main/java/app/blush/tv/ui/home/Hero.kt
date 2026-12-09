@@ -122,13 +122,7 @@ private class BannerShade(private val page: Int) : coil3.transform.Transformatio
         val dw = input.width * scale; val dh = input.height * scale
         val left = (w - dw) / 2f; val top = (h - dh) / 2f
         canvas.drawBitmap(input, null, android.graphics.RectF(left, top, left + dw, top + dh), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-        fun page(alpha: Float) = (page and 0x00FFFFFF) or ((alpha * 255f).roundToInt() shl 24)
-        val clear = 0 // Compose's Color.Transparent, which the shades used
-        val paint = android.graphics.Paint()
-        paint.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(page(0.95f), page(0.55f), clear), floatArrayOf(0f, 0.42f, 0.75f), android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(clear, page(0.85f), page(1f)), floatArrayOf(0.45f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        app.blush.tv.ui.components.Shading(page, banner = true).paint(canvas, w, h)
         // Handed over as a picture already in graphics memory, so it isn't uploaded in the middle of a frame.
         return out.copy(android.graphics.Bitmap.Config.HARDWARE, false)?.also { out.recycle() } ?: out
     }

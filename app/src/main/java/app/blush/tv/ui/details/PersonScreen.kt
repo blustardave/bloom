@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import app.blush.tv.ui.components.Shading
+import app.blush.tv.ui.home.heroRequest
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -138,8 +140,9 @@ fun PersonScreen(app: AppState, personId: UUID) {
     Box(Modifier.fillMaxSize().background(Blush.colors.background).fadeInOnAppear()) {
         // A soft wash of their best-known title's artwork behind everything.
         list.firstOrNull()?.let { top ->
-            BlurredImage(repo.backdropUrl(top, 320), Modifier.fillMaxSize().graphicsLayer { alpha = 0.35f })
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Blush.colors.background.copy(alpha = 0.5f), 0.6f to Blush.colors.background)))
+            // Faded and shaded inside the picture itself (see Shading): one full-screen paint rather than three.
+            val page = Blush.colors.background.let { c -> android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()) }
+            BlurredImage(repo.backdropUrl(top, 320), Modifier.fillMaxSize(), Shading(page, picture = 0.35f, fadeDown = true))
         }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {

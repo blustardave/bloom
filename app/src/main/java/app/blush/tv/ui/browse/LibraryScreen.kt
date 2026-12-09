@@ -986,8 +986,21 @@ private fun WindowGrid(
 
         val lastRepeat = remember { LongArray(1) }
         val first = firstState.intValue
-        val lo = (first - 1).coerceAtLeast(0)
-        val hi = (first + fit + 2).coerceAtMost(rows - 1)
+        // Rows that must exist: one above the view and two below it. Building a row of tiles takes ~50 ms on the stick, which
+        // used to land in the very frame that should show the press, so Down felt sticky. Instead, once the remote has been
+        // still for a moment, two more rows below (and above) are built and rows far behind dropped; the next presses then find
+        // their rows ready. Only a held key that outruns that is built for on the spot.
+        val needLo = (first - 1).coerceAtLeast(0)
+        val needHi = (first + fit + 2).coerceAtMost(rows - 1)
+        var builtLo by remember { mutableIntStateOf(needLo) }
+        var builtHi by remember { mutableIntStateOf(needHi) }
+        LaunchedEffect(first, rows, fit) {
+            delay(260)
+            builtLo = (first - 3).coerceAtLeast(0)
+            builtHi = (first + fit + 4).coerceAtMost(rows - 1)
+        }
+        val lo = minOf(builtLo, needLo)
+        val hi = maxOf(builtHi, needHi).coerceAtMost(rows - 1)
         Column(
             Modifier
                 // The block is taller than the space it slides through: it must be laid out at its full height, not squeezed into the view.

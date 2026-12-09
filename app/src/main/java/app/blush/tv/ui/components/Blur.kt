@@ -19,14 +19,14 @@ import coil3.transform.Transformation
  * which comes out smooth.
  */
 @Composable
-fun BlurredImage(url: String?, modifier: Modifier = Modifier) {
+fun BlurredImage(url: String?, modifier: Modifier = Modifier, shading: Shading? = null) {
     if (url == null) return
     val context = LocalContext.current
-    val request = remember(url) {
+    val request = remember(url, shading) {
         ImageRequest.Builder(context)
             .data(url)
             .size(Size(240, 135))
-            .transformations(BoxBlur(radius = 6, passes = 3))
+            .transformations(BoxBlur(radius = 6, passes = 3, shading))
             .crossfade(false)
             .build()
     }
@@ -34,8 +34,8 @@ fun BlurredImage(url: String?, modifier: Modifier = Modifier) {
 }
 
 /** Repeated box blurs (three passes look just like a gaussian blur), run on a small bitmap. */
-private class BoxBlur(private val radius: Int, private val passes: Int) : Transformation() {
-    override val cacheKey = "boxblur-$radius-$passes"
+private class BoxBlur(private val radius: Int, private val passes: Int, private val shading: Shading?) : Transformation() {
+    override val cacheKey = "boxblur-$radius-$passes" + (shading?.let { "-" + it.key } ?: "")
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = input.width
@@ -49,6 +49,7 @@ private class BoxBlur(private val radius: Int, private val passes: Int) : Transf
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
+        shading?.paint(android.graphics.Canvas(out), w, h)
         return out
     }
 
@@ -77,5 +78,37 @@ private class BoxBlur(private val radius: Int, private val passes: Int) : Transf
                 b += (add and 0xFF) - (drop and 0xFF)
             }
         }
+    }
+}
+
+/**
+ * Page-colour shading drawn into a background picture once, as it loads, instead of as full-screen layers over it on every
+ * frame. The stick's graphics chip can only paint the screen a few times a frame before it falls behind: the title page's
+ * picture with two shades and a wash over it was six full-screen paints and ran at ~10 frames a second; baked in, it's one.
+ *
+ * [picture]: how much of the picture shows over the page colour (1 = all of it). [banner]: the two shades of the home banner
+ * (dark at the left behind the text, and towards the bottom). [wash]: an even veil of page colour over everything.
+ * [fadeDown]: page colour from half at the top to solid 60% of the way down.
+ */
+data class Shading(val page: Int, val picture: Float = 1f, val banner: Boolean = false, val wash: Float = 0f, val fadeDown: Boolean = false) {
+    val key get() = "shade-$page-$picture-$banner-$wash-$fadeDown"
+
+    private fun page(alpha: Float) = (page and 0x00FFFFFF) or ((alpha * 255f).toInt().coerceIn(0, 255) shl 24)
+
+    fun paint(canvas: android.graphics.Canvas, w: Int, h: Int) {
+        val fw = w.toFloat(); val fh = h.toFloat()
+        if (picture < 1f) canvas.drawColor(page(1f - picture))
+        val paint = android.graphics.Paint()
+        if (banner) {
+            paint.shader = android.graphics.LinearGradient(0f, 0f, fw, 0f, intArrayOf(page(0.95f), page(0.55f), 0), floatArrayOf(0f, 0.42f, 0.75f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, fw, fh, paint)
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, fh, intArrayOf(0, page(0.85f), page(1f)), floatArrayOf(0.45f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, fw, fh, paint)
+        }
+        if (fadeDown) {
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, fh, intArrayOf(page(0.5f), page(1f)), floatArrayOf(0f, 0.6f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, fw, fh, paint)
+        }
+        if (wash > 0f) canvas.drawColor(page(wash))
     }
 }

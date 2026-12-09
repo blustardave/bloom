@@ -82,6 +82,20 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.191-local): snappier title pages and library grids (owner's list item a)
+- Measured press-to-screen on the stick (atrace: app `deliverInputEvent` to the next `queueBuffer`, plus frames over 16.7 ms
+  in the 450 ms after each press). Before: title page ("More like this") every frame 60-100 ms (GPU ~60 ms: the backdrop was
+  six full-screen paints - two backgrounds, picture, two shades, wash), so a tile's grow-and-ring played at ~10 fps; library
+  grid Down 70-90 ms (a new row of 8 tiles built in the press's frame: ~50 ms compose + measure). Search keyboard, search
+  results, person page and Home were already fine (20-30 ms, no slow frames).
+- Fixes: `components/Blur.kt` `Shading` draws page-colour shading into a picture as it loads (banner shades, wash, fade); the
+  title page's sharp backdrop is the home banner's request (`heroRequest`, shaded, shared memory cache) and its soft one is
+  blurred + shaded + washed, faded in over the sharp one with `ModulateAlpha`; the person page's backdrop likewise; the home
+  banner's `BannerShade` uses it too. Library grid (`LibraryScreen`): rows two beyond the needed window are built (and far
+  rows dropped) 260 ms after the remote goes still, so presses find their row ready; a held key still builds on the spot.
+- After: title page tiles 0 slow frames (worst 8 ms), the slide between its halves 0; library Down ~20 ms. Left/Right on
+  the library ~35-45 ms to first frame, all of it the graphics side waking up (nothing redraws while idle); not Bloom's.
+
 ### Next CI build (tested as 0.3.190-local): player, a quick second Back leaves
 - With the controls showing, Back hides them; a second Back within 450 ms was ignored (`hiddenAt`, written for "the same press
   arriving twice", which the remote doesn't do), so a quick double Back didn't leave the video. Removed. Tested on the stick:

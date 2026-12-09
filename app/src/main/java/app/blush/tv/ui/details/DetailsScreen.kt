@@ -73,7 +73,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
+import app.blush.tv.ui.components.Shading
+import app.blush.tv.ui.home.heroRequest
 import androidx.compose.ui.platform.LocalContext
+import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -307,17 +310,30 @@ fun DetailsScreen(app: AppState, itemId: UUID, preview: BaseItemDto? = null) {
             }
         }
 
-        // Background: the sharp artwork, giving way to a soft (tiny, stretched) copy and a dark wash below.
-        RemoteImage(repo.backdropUrl(current), Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide.value }, ContentScale.Crop, crossfade = true)
-        BlurredImage(repo.backdropUrl(current, 320), Modifier.fillMaxSize().graphicsLayer { alpha = slide.value })
-        Box(
-            Modifier.fillMaxSize().background(
-                // The same shading as the home banner, so opening a title from there looks like one continuous page.
-                Brush.horizontalGradient(0f to Blush.colors.background.copy(alpha = 0.95f), 0.42f to Blush.colors.background.copy(alpha = 0.55f), 0.75f to Color.Transparent),
-            ),
+        // Background: the sharp artwork, giving way to a soft (tiny, stretched) copy with a dark wash as the page slides down. The
+        // shading (the home banner's, plus the wash for the soft one) is drawn into each picture as it loads (see Shading): the
+        // stick's graphics chip managed only ~10 frames a second here with the shades and wash as full-screen layers on top.
+        // The sharp one is fully there underneath until the slide is over, so the soft one fades in over it with no dip.
+        val context = LocalContext.current
+        val page = Blush.colors.background.let { c -> android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()) }
+        val screenPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.let { it.width to it.height }
+        val sharpUrl = repo.backdropUrl(current)
+        if (sharpUrl != null) {
+            // The same request as the home banner's, so a title opened from the banner shows its picture straight from memory.
+            val sharp = remember(sharpUrl, page) { heroRequest(context, sharpUrl, screenPx, page).newBuilder().crossfade(true).build() }
+            coil3.compose.AsyncImage(
+                model = sharp, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (slide.value >= 1f) 0f else 1f },
+            )
+        }
+        BlurredImage(
+            repo.backdropUrl(current, 320),
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = slide.value
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            },
+            Shading(page, banner = true, wash = 0.72f),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.78f to Blush.colors.background.copy(alpha = 0.85f), 1f to Blush.colors.background)))
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = slide.value }.background(Blush.colors.background.copy(alpha = 0.72f)))
 
         val defaultScroll = LocalBringIntoViewSpec.current
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll, LocalDetailsMemory provides mem) {
