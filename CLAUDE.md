@@ -55,6 +55,9 @@ invented names and titles.
   `seriesStart` in `app/build.gradle.kts`). Settings shows "Bloom 0.3.N": when a fix "didn't work", first confirm which
   version is installed.
 - Screenshot tests (Robolectric, `app/src/test/.../PromptShots.kt`; `:desktop:shots`) are pushed by CI to the `shots` branch.
+- **Driving the stick with `adb shell input keyevent`:** take a screenshot first (`adb exec-out screencap -p > x.png`) and
+  after every few presses. Bloom may open on "Who's watching?" instead of Home, where Down + OK is **Switch server**, which
+  forgets the server (happened 9 Dec 2026). Never press OK without seeing what has focus. Each key press takes ~1 s over Wi-Fi.
 
 ## Code map
 TV app: `app/src/main/java/app/blush/tv/`
