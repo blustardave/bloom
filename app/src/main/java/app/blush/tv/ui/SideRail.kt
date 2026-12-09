@@ -243,10 +243,14 @@ private fun TopBar(
     val pos = remember { Animatable(selectedIdx.coerceAtLeast(0).toFloat()) }
     // Where the cursor is heading. With the remote on a circle it carries on past the end of the pill (and is cut off by its
     // edge) rather than fading, so it is already off the pill when it gets there and slides back in from that side.
+    // On Search or Settings the screen's control is a circle outside the pill: out of the bar the cursor goes off that end (as it
+    // fades), so coming back it is already there instead of jumping from the name scrolled to last time.
+    val circleHome: Float? = when (selectedKey) { "search" -> -1f; "profile" -> pillKeys.size.toFloat(); else -> null }
     val target: Float? = when {
         idx >= 0 -> idx.toFloat()
         nav.focused && current == "search" -> -1f
         nav.focused && current == "profile" -> pillKeys.size.toFloat()
+        !nav.focused -> circleHome
         else -> null
     }
     LaunchedEffect(target) {
@@ -271,7 +275,7 @@ private fun TopBar(
         if (nav.focused && current != selectedKey) {
             runCatching { requester(selectedKey).requestFocus() }
         }
-        if (selectedIdx >= 0) pos.snapTo(selectedIdx.toFloat())
+        if (selectedIdx >= 0) pos.snapTo(selectedIdx.toFloat()) else circleHome?.let { pos.snapTo(it) }
     }
 
     // How the pill looks (Settings → Appearance): names only, icons only, both, or icons with the active one's name sliding out.

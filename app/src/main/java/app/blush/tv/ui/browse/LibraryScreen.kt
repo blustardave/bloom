@@ -929,11 +929,14 @@ private fun WideTile(app: AppState, item: BaseItemDto, width: Dp) {
     }
 }
 
-/** A title shown wide in a poster grid: its thumbnail (or backdrop) at the posters' height, with the name, year and score under it. */
+/**
+ * A title shown wide in a poster grid: its whole thumbnail (or backdrop) at 16:9 across two places, nothing cut off, and in the
+ * height left beside the posters, the name, year and score and the start of its story.
+ */
 @Composable
 private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeight: Dp) {
-    Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        LiteTile(width = width, aspect = width / pictureHeight, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
+    Column(Modifier.width(width).height(pictureHeight + 34.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        LiteTile(width = width, aspect = 16f / 9f, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
             // The thumbnail, else the backdrop; if a picture fails to load the next one is tried, so the tile is never left blank.
             val urls = remember(item.id) {
                 listOfNotNull(app.repo.thumbUrl(item, 720).takeIf { app.repo.hasThumb(item) }, app.repo.backdropUrl(item, 720), app.repo.posterUrl(item)).distinct()
@@ -950,10 +953,14 @@ private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeig
             }
             ProgressLine(item.progress())
         }
-        Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.displayTitle(), style = BlushType.caption.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W600), color = Blush.colors.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             val line = listOfNotNull(item.productionYear?.toString(), item.communityRating?.let { "\u2605 " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString("  ·  ")
             if (line.isNotEmpty()) Text(line, style = BlushType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp), color = Blush.colors.textMuted)
+            item.overview?.let {
+                Text(it, style = BlushType.caption.copy(fontSize = 9.sp, lineHeight = 12.sp), color = Blush.colors.textMuted,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp).weight(1f, fill = false))
+            }
         }
     }
 }
