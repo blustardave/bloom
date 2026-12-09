@@ -283,7 +283,7 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
     val repo = app.repo
     val id = src.id
     // The view (filters and layout) is kept for the visit: coming back from a title finds it as it was.
-    val saved = remember { app.libraryFilters[id] as? LibraryView ?: LibraryView(LibraryFilters(sort = if (src.watchlist) Sort.Added else Sort.Name)) }
+    val saved = remember { app.libraryFilters[id] as? LibraryView ?: LibraryView(LibraryFilters(sort = if (src.watchlist) Sort.Added else Sort.Random)) }
     var filters by remember { mutableStateOf(saved.filters) }
     // Two independent choices: posters or wide tiles, and one grid or a row per genre.
     // Posters only: the poster / thumbnail switch is gone (the icon toggle at the right swaps the whole library and the genre rows).
@@ -434,6 +434,7 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
                             app = app,
                             wide = wide,
                             keep = "lib:${src.id}:$applied:${if (wide) "wide" else "posters"}".takeIf { applied.sort == Sort.Random },
+                            featureWide = !src.watchlist,
                             memory = app.gridMemory.getOrPut("lib:${src.id}:$applied:${if (wide) "wide" else "posters"}") { GridMemory() },
                             load = if (applied.feel.isEmpty()) ({ start, count -> repo.libraryPage(src, applied, applied.genres.sorted(), start, count) })
                             else {
@@ -815,6 +816,8 @@ private fun PagedGrid(
     idleEmpty: IdleEmpty?,
     /** Set for lists that must not be fetched twice (a shuffled order): what was loaded is kept under this name for the way back. */
     keep: String? = null,
+    /** A library's poster grid: some highly rated titles you haven't seen are shown wide, two places across (see [layoutGrid]). */
+    featureWide: Boolean = false,
 ) {
     val columns = if (wide) WideColumns else PosterColumns
     val feed = remember {
@@ -856,8 +859,13 @@ private fun PagedGrid(
             takeFocus = takeFocus,
             back = back,
             onNeedMore = { scope.launch { feed.more() } },
-        ) { item, w ->
-            if (wide) WideTile(app, item, w) else PosterTile(app, item, w, caption = true)
+            feature = if (wide || !featureWide) null else { item ->
+                (item.communityRating ?: 0f) >= FeatureRating && item.userData?.played != true && app.repo.backdropUrl(item) != null
+            },
+        ) { item, w, pictureHeight ->
+            if (wide) WideTile(app, item, w)
+            else if (pictureHeight != null) FeatureTile(app, item, w, pictureHeight)
+            else PosterTile(app, item, w, caption = true)
         }
     }
 }
@@ -918,6 +926,55 @@ private fun WideTile(app: AppState, item: BaseItemDto, width: Dp) {
     }
 }
 
+/** A title shown wide in a poster grid: its thumbnail (or backdrop) at the posters' height, with the name, year and score under it. */
+@Composable
+private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeight: Dp) {
+    Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        LiteTile(width = width, aspect = width / pictureHeight, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
+            // The backdrop rather than the thumbnail: it is cut to the posters' height, which would clip a name printed on a thumbnail.
+            RemoteImage(app.repo.backdropUrl(item, 720), Modifier.fillMaxSize().fadeInOver(Blush.colors.surface), crossfade = false)
+            ProgressLine(item.progress())
+        }
+        Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.displayTitle(), style = BlushType.caption.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W600), color = Blush.colors.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val line = listOfNotNull(item.productionYear?.toString(), item.communityRating?.let { "\u2605 " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString("  ·  ")
+            if (line.isNotEmpty()) Text(line, style = BlushType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp), color = Blush.colors.textMuted)
+        }
+    }
+}
+
+/** The lowest score for a title to be shown wide in a library ([layoutGrid]). */
+private const val FeatureRating = 7.5f
+
+/**
+ * Where each title sits when some take two places ([feature]). Filled row by row in list order: a title that qualifies is made wide
+ * if there are two places left in its row, its row has no other wide one, and the last row with one is at least three rows up (so
+ * roughly one row in three has one, never two rows in a row). Worked out again as more titles arrive; earlier rows never change.
+ */
+private class GridLayout(val rowStart: IntArray, val wide: BooleanArray, val slot: IntArray) {
+    val rows get() = rowStart.size
+    fun end(r: Int, size: Int) = if (r + 1 < rowStart.size) rowStart[r + 1] else size
+}
+
+private fun layoutGrid(list: List<BaseItemDto>, columns: Int, feature: ((BaseItemDto) -> Boolean)?): GridLayout {
+    val n = list.size
+    val wide = BooleanArray(n)
+    val slot = IntArray(n)
+    val starts = ArrayList<Int>()
+    var used = columns
+    var lastWideRow = -10
+    for (i in 0 until n) {
+        if (used >= columns) { starts.add(i); used = 0 }
+        val r = starts.size - 1
+        val w = feature != null && r - lastWideRow >= 3 && used <= columns - 2 && feature(list[i])
+        if (w) lastWideRow = r
+        wide[i] = w
+        slot[i] = used
+        used += if (w) 2 else 1
+    }
+    return GridLayout(starts.toIntArray(), wide, slot)
+}
+
 /**
  * The grid itself. Rows are laid out at a fixed height and slid as one block, so where everything is is simply arithmetic; focus never
  * scrolls anything by itself. Only the rows near the top of the view are built (the rest is empty space of the right height), so a
@@ -937,7 +994,9 @@ private fun WindowGrid(
     takeFocus: Boolean,
     back: TileReturn,
     onNeedMore: () -> Unit,
-    cell: @Composable (BaseItemDto, Dp) -> Unit,
+    feature: ((BaseItemDto) -> Boolean)? = null,
+    /** Draws one title: its width, and for a wide one in a poster grid, the posters' picture height. */
+    cell: @Composable (BaseItemDto, Dp, Dp?) -> Unit,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().offset(x = (-10).dp).clipToBounds().fadeInOnAppear()) {
@@ -947,7 +1006,8 @@ private fun WindowGrid(
         val tileWidth = (maxWidth - ContentEnd - gap * (columns - 1)) / columns
         val rowHeight = tileWidth / aspect + captionHeight
         val stride = rowHeight + rowGap
-        val rows = (list.size + columns - 1) / columns
+        val layout = remember(list, list.size, columns, feature != null) { layoutGrid(list, columns, feature) }
+        val rows = layout.rows
         // How many whole rows fit; a partly showing one is slid fully into view when the remote reaches it.
         val fit = (((maxHeight - top - 14.dp) + rowGap) / stride).toInt().coerceAtLeast(1)
         val maxFirst = (rows - fit).coerceAtLeast(0)
@@ -963,7 +1023,7 @@ private fun WindowGrid(
         }
         // More titles are fetched well before the remote gets to the end of what there is.
         LaunchedEffect(fit, columns, list.size) {
-            snapshotFlow { firstState.intValue }.collect { f -> if ((f + fit + 8) * columns >= list.size) onNeedMore() }
+            snapshotFlow { firstState.intValue }.collect { f -> if (f + fit + 8 >= rows) onNeedMore() }
         }
         val reveal = remember(fit, maxFirst) {
             { row: Int ->
@@ -1031,7 +1091,7 @@ private fun WindowGrid(
             if (lo > 0) Box(Modifier.tallSpace(stride * lo - rowGap))
             for (r in lo..hi) {
                 androidx.compose.runtime.key(r) {
-                    GridRow(r, list, columns, rowHeight, gap, tileWidth, handles, entry, toolbar, memory, reveal, cell)
+                    GridRow(r, list, layout, rowHeight, gap, tileWidth, tileWidth / aspect, handles, entry, toolbar, memory, reveal, cell)
                 }
             }
             if (hi < rows - 1) Box(Modifier.tallSpace(stride * (rows - 1 - hi) - rowGap))
@@ -1055,20 +1115,23 @@ private const val HeldKeyGap = 75L
 private fun GridRow(
     r: Int,
     list: List<BaseItemDto>,
-    columns: Int,
+    layout: GridLayout,
     rowHeight: Dp,
     gap: Dp,
     tileWidth: Dp,
+    pictureHeight: Dp,
     handles: HashMap<UUID, FocusRequester>,
     entry: FocusRequester,
     toolbar: FocusRequester,
     memory: GridMemory,
     reveal: (Int) -> Unit,
-    cell: @Composable (BaseItemDto, Dp) -> Unit,
+    cell: @Composable (BaseItemDto, Dp, Dp?) -> Unit,
 ) {
     Row(Modifier.height(rowHeight), horizontalArrangement = Arrangement.spacedBy(gap)) {
-        for (c in 0 until columns) {
-            val item = list.getOrNull(r * columns + c) ?: break
+        for (i in layout.rowStart[r] until layout.end(r, list.size).coerceAtMost(list.size)) {
+            val item = list.getOrNull(i) ?: break
+            val c = layout.slot[i]
+            val wide = layout.wide[i]
             androidx.compose.runtime.key(item.id) {
                 val handle = handles.getOrPut(item.id) { FocusRequester() }
                 Box(
@@ -1081,12 +1144,14 @@ private fun GridRow(
                         // pass over a row that is part way off the top and land on the toolbar).
                         .onPreviewKeyEvent { e ->
                             if (r > 0 && e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
-                                val above = list.getOrNull((r - 1) * columns + c)?.id?.let { handles[it] }
+                                // The title above this one's first place (a wide one above covers two).
+                                val j = (layout.rowStart[r - 1] until layout.rowStart[r]).lastOrNull { layout.slot[it] <= c } ?: layout.rowStart[r - 1]
+                                val above = list.getOrNull(j)?.id?.let { handles[it] }
                                 above != null && runCatching { above.requestFocus() }.getOrDefault(false)
                             } else false
                         }
-                        .onFocusChanged { if (it.hasFocus) { memory.focusedId = item.id; memory.focusedPos = r * columns + c; reveal(r) } },
-                ) { cell(item, tileWidth) }
+                        .onFocusChanged { if (it.hasFocus) { memory.focusedId = item.id; memory.focusedPos = i; reveal(r) } },
+                ) { if (wide) cell(item, tileWidth * 2 + gap, pictureHeight) else cell(item, tileWidth, null) }
             }
         }
     }

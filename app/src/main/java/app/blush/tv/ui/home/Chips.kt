@@ -145,7 +145,7 @@ internal fun ChipTile(chip: Chip, onClick: () -> Unit, onFocused: () -> Unit, mo
 internal val NumPosterWidth = 150.dp
 internal val NumPosterHeight = NumPosterWidth * 1.5f
 /** The part of the number that sits left of the poster (the rest is laid over the poster's edge). */
-private val NumberAreaWidth = 22.dp
+internal val NumberAreaWidth = 22.dp
 /** The small lines of detail under each poster. */
 private val NumberedInfoHeight = 18.dp
 /** One place in the row: the number's room plus the poster. */
@@ -154,7 +154,8 @@ internal val NumberedWidth = NumberAreaWidth + NumPosterWidth
 /**
  * One place in the numbered row, set like Netflix's: a big number in the page's own colour with a thin light outline, bottom
  * left, laid over the poster's left edge (so it reads as a number standing in front of the poster); under the poster, the
- * score and a line of detail in small quiet text. The number's left edge is the row's left edge, in line with the heading. The
+ * score and a line of detail in small quiet text. The posters line up with the heading (as every row's do); the number's room
+ * sits in the page margin to their left (the row is shifted left by it). The
  * numbers are plain text drawn once; only the poster takes the remote's ring, and nothing grows or plays, so this row is as
  * light as any other. [blockLeft] (the first place) makes Left open the side bar: the poster's edge sits to the right of the
  * banner's buttons, which would otherwise be found "to the left".
@@ -223,7 +224,7 @@ internal fun NumberedTile(
         // above the poster's bottom.
         val numberModifier = Modifier
             .align(Alignment.TopStart)
-            .offset(x = if (rank == 1) (-3).dp else (-1).dp, y = (NumPosterHeight - 57.dp) - (size / 2f).dp)
+            .offset(x = if (rank == 1) 0.dp else 1.dp, y = (NumPosterHeight - 57.dp) - (size / 2f).dp)
             .zIndex(2f)
         Text(rank.toString(), style = fill, color = Blush.colors.background, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, modifier = numberModifier)
         Text(rank.toString(), style = outline, color = Color(0xFFC4C6CF), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, modifier = numberModifier)

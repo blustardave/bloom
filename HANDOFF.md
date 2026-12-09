@@ -82,6 +82,19 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.198-local): numbered row, libraries open shuffled, wide titles in libraries (item e)
+- Numbered row (`home/Chips.kt` NumberedTile, `HomeRowView`): its posters now line up with the heading like every row's; the
+  row starts `NumberAreaWidth` (22 dp, the same as `ContentStart`) further left, so the numbers sit in the page margin. It used
+  to stop sliding once its last five places showed (rows stop when their last screenful is in view; with ten large places that
+  is half the row), so half the presses only moved the ring; it now slides until its last three show.
+- Libraries open in Random order (`LibraryFilters(sort = Random)`; the Watchlist still opens on Recently added). A chosen order
+  is still kept for the session (`app.libraryFilters`, in memory).
+- Library poster grids show some titles wide, two places across (`layoutGrid`/`GridLayout`, `FeatureTile`): unwatched,
+  rated 7.5+, with a backdrop; at most one per row, and at least two plain rows between rows that have one. The backdrop is
+  used rather than the thumbnail because the tile is cut to the posters' height, which clipped names printed on thumbnails.
+  The grid is now laid out from `GridLayout` (row starts, place in row) instead of `row * columns + column`; Up goes to the
+  title above the tile's first place. Not in the Watchlist, "View all" pages or the wide-tile view.
+
 ### Next CI build (tested as 0.3.197-local): remote behaviour sweep (item d, bug fixes)
 - Library/Watchlist (`browse/LibraryScreen.kt` BrowsePage): coming back from a title, "All" lit up for ~0.2 s before the
   remote jumped to the tile. Cause (traced): when the title page's focused button is removed, Android clears focus and

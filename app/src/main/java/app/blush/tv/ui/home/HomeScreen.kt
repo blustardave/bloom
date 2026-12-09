@@ -1524,7 +1524,10 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
         if (window == 0) { window = 1; used = widthOf(total - 1) }
         // A little spare room at the end, so the row can always reach its last position.
         val pad = (room - used).coerceAtLeast(22.dp.roundToPx()) + 8.dp.roundToPx()
-        (total - window).coerceAtLeast(0) to pad.toDp()
+        // The numbered row has only ten (large) places, so it would stop sliding half way along and the rest of the presses would
+        // only move the ring; it keeps sliding, like the other rows, until its last three are showing.
+        if (row.numbered && total > 3) (total - 3) to (room - 3 * tileWidth.roundToPx() - 2 * gap).coerceAtLeast(22.dp.roundToPx()).toDp()
+        else (total - window).coerceAtLeast(0) to pad.toDp()
     }
     /** Slides the row so item [index] sits at the heading (the content's left edge). Focus itself never scrolls a row. */
     suspend fun alignTo(index: Int, base: Int = 210) {
@@ -1639,7 +1642,8 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
                     ,
                 // The row can scroll until its last two items (the last tile and View all) are at the left, so the tile
                 // at the left always lines up with the heading and View all is never left on its own.
-                contentPadding = PaddingValues(start = ContentStart, end = endPad, top = 6.dp, bottom = 6.dp),
+                // (The numbered row starts its number's room in the margin, so its posters line up with the heading.)
+                contentPadding = PaddingValues(start = if (row.numbered) ContentStart - NumberAreaWidth else ContentStart, end = endPad, top = 6.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 row.chips?.let { chips ->
