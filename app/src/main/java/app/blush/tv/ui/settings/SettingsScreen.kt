@@ -103,6 +103,7 @@ import app.blush.tv.ui.theme.Backdrops
 import app.blush.tv.ui.theme.Blush
 import app.blush.tv.ui.theme.BlushType
 import app.blush.tv.ui.theme.Text
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemDto
 
@@ -145,6 +146,14 @@ private val HoverFill = Color.White.copy(alpha = 0.17f)
 @Composable
 fun SettingsScreen(app: AppState) {
     var tab by remember { mutableStateOf(Tab.Appearance) }
+    // The pane shown on the right. Building one takes ~100 ms on the stick, so stepping down the menu used to build every pane
+    // passed on the way, and each step felt stuck. The menu's highlight moves at once; the pane follows once the remote rests on
+    // an item for a moment (or straight away when Right goes into it).
+    var shown by remember { mutableStateOf(Tab.Appearance) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { tab }.collectLatest { t -> if (t != shown) { kotlinx.coroutines.delay(140); shown = t } }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val tabFocus = remember { Tab.entries.associateWith { FocusRequester() } }
     val optionsFocus = remember { FocusRequester() }
     var inOptions by remember { mutableStateOf(false) }
@@ -160,7 +169,10 @@ fun SettingsScreen(app: AppState) {
                 // options pane below: it always hands the remote to the tab being shown.)
                 .onPreviewKeyEvent { e ->
                     if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && !inOptions) {
-                        runCatching { optionsFocus.requestFocus() }
+                        if (shown != tab) {
+                            shown = tab
+                            scope.launch { optionsFocus.focusWhenReady("SettingsScreen.options") }
+                        } else runCatching { optionsFocus.requestFocus() }
                         true
                     } else false
                 },
@@ -199,8 +211,8 @@ fun SettingsScreen(app: AppState) {
                     }
                     .focusGroup(),
             ) {
-                androidx.compose.runtime.key(tab) {
-                    when (tab) {
+                androidx.compose.runtime.key(shown) {
+                    when (shown) {
                         Tab.Account -> AccountPane(app)
                         Tab.Appearance -> AppearancePane(app)
                         Tab.NavBar -> NavBarPane(app)

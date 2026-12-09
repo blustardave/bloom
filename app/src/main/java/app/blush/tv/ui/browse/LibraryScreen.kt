@@ -1201,8 +1201,19 @@ private fun GenreRows(
         }
 
         val lastRepeat = remember { LongArray(1) }
-        val lo = (first - 1).coerceAtLeast(0)
-        val hi = (first + fit + 2).coerceAtMost(shown.size - 1)
+        // As in the plain grid: rows beyond the ones needed are built (and far ones dropped) once the remote is still, so a
+        // press finds its row ready instead of building it in the frame that should show the move.
+        val needLo = (first - 1).coerceAtLeast(0)
+        val needHi = (first + fit + 2).coerceAtMost(shown.size - 1)
+        var builtLo by remember { mutableIntStateOf(needLo) }
+        var builtHi by remember { mutableIntStateOf(needHi) }
+        LaunchedEffect(first, shown.size, fit) {
+            delay(260)
+            builtLo = (first - 3).coerceAtLeast(0)
+            builtHi = (first + fit + 4).coerceAtMost(shown.size - 1)
+        }
+        val lo = minOf(builtLo, needLo)
+        val hi = maxOf(builtHi, needHi).coerceAtMost(shown.size - 1)
         Column(
             Modifier
                 .wrapContentHeight(Alignment.Top, unbounded = true)

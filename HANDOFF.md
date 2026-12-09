@@ -82,6 +82,14 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.192-local): Settings menu and genre rows (item a, continued)
+- Measured: Episodes tab ~24 ms/press, no slow frames (season switch busy ~1 s while episodes arrive; left). Settings: each
+  step down the left menu 45-120 ms (every pane passed was built, ~100 ms each); now the pane follows 140 ms after the remote
+  rests (`shown` vs `tab`; Right builds it at once): 20-40 ms. A pane still takes 100-170 ms to build after the pause.
+- Genre rows (`GenreRows`): Down/Up 40-55 ms, same cause as the grid; same build-ahead fix applied. NOT yet re-measured.
+- Still to measure: player controls. Seen in passing: Settings content scrolls up under the top bar (theme names show faintly
+  behind it, top right).
+
 ### Next CI build (tested as 0.3.191-local): snappier title pages and library grids (owner's list item a)
 - Measured press-to-screen on the stick (atrace: app `deliverInputEvent` to the next `queueBuffer`, plus frames over 16.7 ms
   in the 450 ms after each press). Before: title page ("More like this") every frame 60-100 ms (GPU ~60 ms: the backdrop was
