@@ -82,6 +82,32 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (0.3.209+): feedback round (library wide tiles, featured, nav pill, HDR flash, Home feel, Surprise me, speed)
+
+- Library wide tiles: as tall as the posters beside them, the whole 16:9 picture (about 2.7 posters across) over three places;
+  a full row with one spreads the spare room between its titles. Caption is name, year and score (no story text).
+- Featured films: today's saved set is shuffled each time Home opens and a fresh random set is added after it (it always used
+  to start on the same film all day).
+- Nav pill: the Search circle / profile ring light up as the cursor arrives (driven by its position), not when the remote moves.
+  Leaving the bar on Search or Settings fades the cursor where it is; once faded it is moved to that circle, so coming back
+  starts there with no jump.
+- Player: leaving after HDR (or a matched refresh rate) hides the video, switches the TV back and waits for the display to change
+  (up to 0.7 s, 1.5 s for a refresh rate) before going back, so the details page no longer flashes black. The flash when HDR
+  starts is the TV switching mode and can't be avoided by an app.
+- Home speed (measured on the stick with atrace / SurfaceFlinger --latency):
+  - Compose's prefetch takes the first frames after an idle screen for "idle" frames with no deadline, and built whole rows in
+    one go (~100 ms each) mid-slide. RowsAhead now only builds while the page has been still for StillMs (220 ms), always two
+    rows below and one above (two above after moving up), with nested = 9 tiles; a loop in HomeScreen calls resume().
+  - The banner progress bar ticked every frame and the stick can't redraw part of the screen, so the whole screen was redrawn 60
+    times a second on the banner (GPU ~15 ms a frame). It now ticks 10 times a second (HeroTickMs).
+  - After both: banner → Continue watching → rows present every frame at 17 ms. Sideways along a poster row still has a 50–150 ms
+    hitch on some presses (RenderThread 16–21 ms a frame while a row slides; first press after resting on a previewing tile is
+    the worst). Library grid and details pages measured smooth.
+  - Long glides (banner → Continue watching) take up to ~1.5x longer than one row so they read as a slide.
+- Surprise me: a panel filling the end of Home. Fanned posters from Repo.surpriseBatch (12 that fit the options), OK spins the
+  middle card through them slowing to the pick, then the pick fills the panel (backdrop, logo, details, story) with Play, Details,
+  Pick another and Options. Pick and batch live on HomeModel.
+
 ### Next CI build (0.3.200+): owner's feedback round (wide tiles, fast scrolling, nav dot, numbered row)
 - Library wide tiles (`layoutGrid`, `FeatureTile`): the thumbnail (else backdrop, else poster; `onError` moves to the next, so a
   failed picture never leaves a blank tile), shown whole at 16:9 across two places with the name, year · score and the start of
