@@ -34,6 +34,14 @@ class BlushApplication : Application(), SingletonImageLoader.Factory {
         CrashLog.install(this)
         // Failures that don't crash the app (see Settings → About → Recent errors).
         ErrorLog.init(filesDir)
+        // Everything also goes to Android's log under "Bloom" (scripts/logs.sh). At start-up, repeat what was saved (the
+        // last crash and the recent-errors list), since the log itself doesn't survive long on the stick.
+        ErrorLog.echo = { CrashLog.log(android.util.Log.WARN, it) }
+        CrashLog.log(android.util.Log.INFO, "Bloom ${BuildConfig.VERSION_NAME} started")
+        CrashLog.read(this)?.let { CrashLog.log(android.util.Log.ERROR, "Saved crash from last time:\n$it") }
+        ErrorLog.summary().takeIf { it.isNotEmpty() }?.let {
+            CrashLog.log(android.util.Log.INFO, "Saved recent errors (newest 30 of ${ErrorLog.entries().size}, oldest first):\n$it")
+        }
         // The server code is shared with the Mac app; only the SDK set-up, device name and settings file are Android's own.
         val device = androidDevice(this)
         val jellyfin = createJellyfin {

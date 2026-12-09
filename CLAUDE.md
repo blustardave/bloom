@@ -39,6 +39,11 @@ invented names and titles.
 - Local builds are named `0.3.N-local` (Settings shows it). The script passes `-PbloomLocalBuild=N` = the newest GitHub run
   + 236 (or the stick's versionCode if higher), so it installs over a CI build and the next CI build installs over it. Only
   CI sets `BLOOM_BUILD`; a plain `./gradlew assembleRelease` gets versionCode 1 (won't install over anything).
+- **`scripts/logs.sh`** reads Bloom's log from the stick over adb (tag `Bloom`): every new Recent-errors entry (as it
+  happens) and crashes. Use it instead of asking the owner for photos. `-f` follows live, `--restart` relaunches Bloom
+  (closes it on the TV) so it repeats the saved crash and the newest 30 saved errors at start-up, `--all` shows every tag
+  from Bloom's process. The stick's log is only 256 KB and fills with system noise, so read it soon after the problem.
+  Logs contain server addresses and titles: keep them in the conversation, never in the repo.
 - adb from Claude's own shell is blocked by macOS Local Network privacy ("No route to host" although ping works). Fix:
   start adb's server from Terminal (`open -a Terminal scripts/firestick.sh`, or any adb command run in Terminal); once that
   server is running, the script also works from Claude's shell. Don't `adb kill-server` from Claude's shell then.
@@ -80,7 +85,7 @@ TV app: `app/src/main/java/app/blush/tv/`
 Shared: `shared/src/` (same package names, so imports look the same)
 - `jvmShared/kotlin/app/blush/tv/` (Android + Mac, needs the JDK/Jellyfin SDK): `data/Repo.kt` (every server call: browse,
   search, images, favourites, watched, `resume()`, `moreLikeThis()`, segments, `previewSource()`), `data/Store.kt`
-  (settings), `data/ErrorLog.kt` (`logged { }` = `runCatching` that records failures), `data/HomeCache.kt`,
+  (settings), `data/ErrorLog.kt` (`logged { }` = `runCatching` that records failures; `echo` hook → logcat on the TV), `data/HomeCache.kt`,
   `data/FilteredPager.kt`, `ui/Format.kt`.
 - `commonMain/kotlin/app/blush/tv/`: `ui/theme/Colors.kt` (accents, backdrops, `Blush.colors`), `ui/components/Icons.kt`,
   `ui/CategorySpec.kt`, `ui/player/SubtitleLayer.kt` (subtitle renderer, SRT parser), `playback/Languages.kt` (`TrackPick`),

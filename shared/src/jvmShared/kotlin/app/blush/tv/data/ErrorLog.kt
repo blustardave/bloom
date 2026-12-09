@@ -33,6 +33,13 @@ object ErrorLog {
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "bloom-errorlog").apply { isDaemon = true } }
     @Volatile private var savePending = false
 
+    /**
+     * Also told about each new failure (one text per occurrence, with its trace). The TV app sends these to Android's log
+     * under the tag "Bloom", so scripts/logs.sh can read them over adb instead of photographing Settings. Shared code can't
+     * use Android's log itself, hence a hook; the Mac app leaves it unset.
+     */
+    @Volatile var echo: ((String) -> Unit)? = null
+
     /** Called once at start-up with the app's private folder. Without it, errors are still kept for this session. */
     fun init(dir: File) {
         val f = File(dir, "recent_errors.txt")
@@ -48,6 +55,7 @@ object ErrorLog {
         if (error is CancellationException && error !is TimeoutCancellationException) return
         val what = describe(error)
         val now = System.currentTimeMillis()
+        echo?.let { out -> runCatching { out("Error in $where: $what\n${trace(error).prependIndent("    at ")}") } }
         synchronized(lock) {
             val same = entries.firstOrNull { it.where == where && it.what == what }
             if (same != null) {
@@ -65,6 +73,15 @@ object ErrorLog {
 
     /** Newest first. */
     fun entries(): List<Entry> = synchronized(lock) { entries.toList() }
+
+    /**
+     * The newest [limit] saved entries as plain text, oldest first so it reads top to bottom in a log (sent through [echo] at
+     * start-up). Kept short, one line of trace each: the Fire Stick's log is small and drops the noisiest app's lines first.
+     */
+    fun summary(limit: Int = 30): String = entries().take(limit).asReversed().joinToString("\n") { e ->
+        val time = java.text.SimpleDateFormat("d MMM HH:mm:ss", java.util.Locale.UK).format(java.util.Date(e.lastAt))
+        "[$time] ${e.where} ×${e.count}: ${e.what}\n    at ${e.trace.lineSequence().firstOrNull().orEmpty()}"
+    }
 
     fun clear() {
         synchronized(lock) { entries.clear() }
