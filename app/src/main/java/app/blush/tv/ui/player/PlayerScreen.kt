@@ -1,5 +1,6 @@
 package app.blush.tv.ui.player
 
+import app.blush.tv.ui.components.focusWhenReady
 import androidx.compose.ui.draw.drawWithContent
 import app.blush.tv.data.logged
 import androidx.compose.ui.focus.focusProperties
@@ -645,11 +646,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         promptQuickExit = false
         introTimer.snapTo(1f)
         introPrompt = true
-        if (!controlsVisible && !panelOpen) {
-            withFrameNanos { }
-            delay(60)
-            runCatching { skipFocus.requestFocus() }
-        }
+        if (!controlsVisible && !panelOpen) skipFocus.focusWhenReady("PlayerScreen.skipIntro") { !controlsVisible && !panelOpen }
         // Counts down only while the picture is moving: paused on the intro, the button waits too.
         var left = 8000f
         var last = 0L
@@ -665,11 +662,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
     LaunchedEffect(creditsPromptVisible) {
         if (!creditsPromptVisible) return@LaunchedEffect
         promptQuickExit = false
-        if (!controlsVisible) {
-            withFrameNanos { }
-            delay(60)
-            runCatching { creditsFocus.requestFocus() }
-        }
+        if (!controlsVisible) creditsFocus.focusWhenReady("PlayerScreen.credits") { !controlsVisible }
     }
     // A film's (or last episode's) credits: 5 seconds in, a few titles to watch next slide up, the first one selected.
     // (Started again when the titles arrive, in case the credits were reached before they had.)
@@ -678,10 +671,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         if (!inCredits || nextEpisode != null || tilesDismissed || creditsTiles.isEmpty()) return@LaunchedEffect
         delay(5000)
         tilesShown = true
-        repeat(10) {
-            delay(60)
-            if (!controlsVisible && runCatching { tileFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        tileFocus.focusWhenReady("PlayerScreen.creditsTiles") { !controlsVisible }
     }
     // Whenever every prompt has gone with the controls hidden, the remote goes back to the player (or it would have nothing to work).
     // With the controls up, a prompt that had the remote hands it to Play / Pause.
@@ -1717,7 +1707,7 @@ private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit, modifier: Mod
 @Composable
 private fun VolumeSlider(value: Float, onChange: (Float) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(30); runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { focus.focusWhenReady("PlayerScreen.volume") }
     Column(
         modifier
             .width(36.dp)
@@ -1859,10 +1849,10 @@ private fun SettingsPanel(
     var open by remember { mutableStateOf<String?>(null) }
     val headers = remember { mapOf("subs" to FocusRequester(), "audio" to FocusRequester(), "quality" to FocusRequester(), "speed" to FocusRequester(), "info" to FocusRequester()) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { delay(50); runCatching { headers.getValue("subs").requestFocus() } }
+    LaunchedEffect(Unit) { headers.getValue("subs").focusWhenReady("PlayerScreen.settingsPanel") }
     fun close(section: String) {
         open = null
-        scope.launch { delay(30); runCatching { headers.getValue(section).requestFocus() } }
+        scope.launch { headers.getValue(section).focusWhenReady("PlayerScreen.settingsSection") }
     }
     fun toggle(section: String) {
         open = if (open == section) null else section

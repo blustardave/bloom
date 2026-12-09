@@ -1,5 +1,8 @@
 package app.blush.tv.ui.auth
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import android.os.Build
 import app.blush.tv.data.logged
 import androidx.compose.foundation.background
@@ -250,8 +253,7 @@ fun TvTextField(
     androidx.activity.compose.BackHandler(enabled = editing) { finish(false) }
     LaunchedEffect(editing) {
         if (!editing) return@LaunchedEffect
-        delay(40)
-        runCatching { inner.requestFocus() }
+        inner.focusWhenReady("AuthScreens.textField")
         keyboard?.show()
     }
     val action: KeyboardActionScope.() -> Unit = { finish(true) }
@@ -346,8 +348,7 @@ fun ServerScreen(app: AppState) {
     LaunchedEffect(searching, found.size) { if (!searching || found.isNotEmpty()) app.splashReady = true }
     LaunchedEffect(found.size) {
         if (found.size == 1 && !typed) {
-            delay(50)
-            runCatching { firstFound.requestFocus() }
+            firstFound.focusWhenReady("AuthScreens.server")
         }
     }
 

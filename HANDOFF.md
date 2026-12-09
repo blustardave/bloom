@@ -67,8 +67,10 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Current state and open items (as of build 261 / app 0.3.178, 9 Dec 2026)
 
-- Latest: build 261 records pictures that fail to load (Settings → About → Diagnostics → Recent errors). **Next:** ask the
-  owner for that list to find why some posters, thumbnails and details backgrounds/logos don't load (reported on 0.3.176).
+- Latest: build 261 records pictures that fail to load (Settings → About → Diagnostics → Recent errors). None seen in the
+  owner's sessions on 9 Dec; read `scripts/logs.sh` when the owner next reports a missing picture.
+- 9 Dec: focus workarounds replaced (see newest change-history entry). Owner's priority list, in order: (b) laggy Home tile
+  navigation, (a) responsiveness app-wide, (c) general performance, (d) bug fixes, (e) changes/additions.
 - Build 259 (Home row no longer re-measured on every Left/Right, AUDIT P3 groundwork) is untested on the stick; see its
   entry for what to watch for.
 - Agreed plan (24 Nov): Fire TV first. Step 1 (stop hiding errors) done in 257. Step 2: replace the focus workarounds
@@ -80,7 +82,18 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
-### Next CI build (tested as 0.3.182/0.3.183-local on the stick): errors and crashes also go to Android's log
+### Next CI build (tested as 0.3.185-local on the stick): focus workarounds replaced (plan step 2)
+- `components/Focus.kt`: `awaitFocus(where) { … }` / `FocusRequester.focusWhenReady(where)` / `tryFocus()`. Tries once per drawn
+  frame (up to 60, ~1 s) instead of the old guessed waits ("delay 30–80 ms, try, repeat"). About 30 sites converted (Home
+  Surprise-me options, Details play/restore, Person, Search, Libraries, Library menus/start/genre tiles, Settings, sign-in,
+  pop-ups, player prompts and panels). Needing >6 frames → DEBUG line in logcat; never taking → Recent errors "Focus.<where>".
+- `WithRail` safety net: no more 300 ms polling loop. A `snapshotFlow` reacts to the loss and restores after 150 ms (retrying
+  5× 300 ms), recording "Focus.lost" with the screen name. Only when `app.current` is still the route the WithRail was created
+  for: the first version also fired on the old screen during the 240 ms cross-fade into a title page and pulled the remote
+  back underneath it (caught by the new log on the owner's stick: 4× "lost on Route$Details"; fixed before commit).
+- Left as they were: Player's `focusWhenShown` (already frame-based) and timing waits that aren't focus retries (exit animations).
+
+### Earlier, same CI build (tested as 0.3.182/0.3.183-local on the stick): errors and crashes also go to Android's log
 - `ErrorLog.echo` (shared hook) → `CrashLog.log` on the TV: every new Recent-errors entry and every crash is written to logcat
   with tag `Bloom` (split under Android's ~4,000-character limit). At start-up Bloom logs "Bloom <version> started", the saved
   crash if any, and the newest 30 saved errors (one trace line each; more than that got pruned by the stick's 256 KB log).

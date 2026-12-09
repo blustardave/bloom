@@ -1,5 +1,8 @@
 package app.blush.tv.ui.settings
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import androidx.compose.foundation.background
 import app.blush.tv.data.logged
 import androidx.compose.foundation.focusGroup
@@ -472,8 +475,7 @@ private fun AccountPane(app: AppState) {
     // The button you pressed disappears, so hand the remote to the first button of the new set.
     LaunchedEffect(confirm) {
         if (!changedOnce) { changedOnce = true; return@LaunchedEffect }
-        kotlinx.coroutines.delay(50)
-        runCatching { firstButton.requestFocus() }
+        firstButton.focusWhenReady("SettingsScreen.account")
     }
     Pane(Tab.Account) {
         card("account") {
@@ -959,7 +961,7 @@ private fun StatisticsPopup(onDismiss: () -> Unit) {
             Text(text, style = BlushType.caption.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 9.5.sp, lineHeight = 12.5.sp), color = Blush.colors.textSoft)
         }
         val close = remember { FocusRequester() }
-        LaunchedEffect(Unit) { repeat(15) { delay(40); if (runCatching { close.requestFocus() }.getOrDefault(false)) return@LaunchedEffect } }
+        LaunchedEffect(Unit) { close.focusWhenReady("SettingsScreen.statistics") }
         app.blush.tv.ui.components.PopupRow("Close", modifier = Modifier.focusRequester(close), onClick = onDismiss)
     }
 }

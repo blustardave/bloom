@@ -1,5 +1,8 @@
 package app.blush.tv.ui.search
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import android.Manifest
 import app.blush.tv.data.logged
 import android.content.Context
@@ -204,10 +207,7 @@ fun SearchScreen(app: AppState) {
             val index = order.indexOf(gridKey)
             if (index >= 0 && (term.isEmpty() || resultsFor == term)) {
                 gridState.scrollToItem(index)
-                repeat(25) {
-                    delay(40)
-                    if (runCatching { handles[target]?.requestFocus() }.getOrNull() == true) { restore.key = null; return@LaunchedEffect }
-                }
+                if (awaitFocus("SearchScreen.restore") { handles[target]?.tryFocus() == true }) { restore.key = null; return@LaunchedEffect }
                 break
             }
             delay(40)
@@ -224,10 +224,7 @@ fun SearchScreen(app: AppState) {
         val term = query.trim()
         if (resultsFor != term) return@LaunchedEffect
         val key = titles.firstOrNull()?.let { "t-${it.id}" } ?: people.firstOrNull()?.let { "person-${it.id ?: it.name}" }
-        if (key != null) repeat(15) {
-            delay(40)
-            if (runCatching { handles[key]?.requestFocus() }.getOrNull() == true) { pickedFromPill = false; return@LaunchedEffect }
-        }
+        if (key != null) awaitFocus("SearchScreen.firstResult") { handles[key]?.tryFocus() == true }
         pickedFromPill = false
     }
     val hasSuggestions = if (query.trim().isEmpty()) recentSearches.isNotEmpty()

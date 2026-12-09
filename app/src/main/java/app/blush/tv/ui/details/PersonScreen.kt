@@ -1,5 +1,8 @@
 package app.blush.tv.ui.details
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import androidx.activity.compose.BackHandler
 import app.blush.tv.data.logged
 import androidx.compose.animation.AnimatedVisibility
@@ -119,16 +122,9 @@ fun PersonScreen(app: AppState, personId: UUID) {
         if (want > 0 && want < titles.orEmpty().size) {
             // The photo-and-name block and the heading come before the posters in the grid.
             runCatching { gridState.scrollToItem(want + 2) }
-            repeat(20) {
-                delay(50)
-                if (runCatching { handles[want]?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
-            }
+            if (awaitFocus("PersonScreen.restore") { handles[want]?.tryFocus() == true }) return@LaunchedEffect
         }
-        repeat(20) {
-            delay(50)
-            if (runCatching { firstTitle.requestFocus() }.isSuccess) return@LaunchedEffect
-            if (runCatching { bioButton.requestFocus() }.isSuccess) return@LaunchedEffect
-        }
+        awaitFocus("PersonScreen.first") { firstTitle.tryFocus() || bioButton.tryFocus() }
     }
 
     val p = person
@@ -137,7 +133,7 @@ fun PersonScreen(app: AppState, personId: UUID) {
         return
     }
     val list = titles.orEmpty()
-    BackHandler(enabled = bioOpen) { bioOpen = false; scope.launch { delay(30); runCatching { bioButton.requestFocus() } } }
+    BackHandler(enabled = bioOpen) { bioOpen = false; scope.launch { bioButton.focusWhenReady("PersonScreen.bio") } }
 
     Box(Modifier.fillMaxSize().background(Blush.colors.background).fadeInOnAppear()) {
         // A soft wash of their best-known title's artwork behind everything.
@@ -251,7 +247,7 @@ fun PersonScreen(app: AppState, personId: UUID) {
         ) {
             BioPanel(p.name.orEmpty(), p.overview.orEmpty().trim(), onClose = {
                 bioOpen = false
-                scope.launch { delay(30); runCatching { bioButton.requestFocus() } }
+                scope.launch { bioButton.focusWhenReady("PersonScreen.bio") }
             })
         }
     }
@@ -283,7 +279,7 @@ private fun BioPanel(name: String, bio: String, onClose: () -> Unit) {
     val scroll = rememberScrollState()
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { focus.focusWhenReady("PersonScreen.bioPanel") }
     SidePanel(name, onClose = onClose, modifier = Modifier.width(420.dp)) {
         Box(
             Modifier

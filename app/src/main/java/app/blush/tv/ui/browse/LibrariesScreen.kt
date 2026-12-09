@@ -1,5 +1,8 @@
 package app.blush.tv.ui.browse
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import androidx.compose.foundation.background
 import app.blush.tv.data.logged
 import androidx.compose.foundation.layout.Arrangement
@@ -77,10 +80,7 @@ fun LibrariesScreen(app: AppState) {
     }
     LaunchedEffect(libraries) {
         if (libraries.isNullOrEmpty()) return@LaunchedEffect
-        repeat(20) {
-            delay(40)
-            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
+        first.focusWhenReady("LibrariesScreen.first")
     }
 
     Column(Modifier.fillMaxSize().background(Blush.colors.background).padding(start = ContentStart, top = PageTop)) {

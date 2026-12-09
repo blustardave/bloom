@@ -1,5 +1,8 @@
 package app.blush.tv.ui.browse
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import app.blush.tv.ui.components.GentleScrolling
 import app.blush.tv.data.logged
 import androidx.activity.compose.BackHandler
@@ -324,7 +327,7 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
         total = src.count()
     }
     fun focusFilterButton() {
-        scope.launch { delay(30); runCatching { filterButton.requestFocus() } }
+        scope.launch { filterButton.focusWhenReady("LibraryScreen.filterButton") }
     }
     fun closeMenu() {
         val was = menu ?: return
@@ -340,9 +343,9 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
             // First while the menu is still there, then (if that never took) once it has gone; meanwhile nothing else on the page can take the remote.
             while (tries < 3 && !on()) { runCatching { button.requestFocus() }; delay(20); tries++ }
             menu = null
-            tries = 0
-            // Keeps asking until it takes (the page's own "lost the remote" watchdog would otherwise hand it to the first title).
-            while (tries < 40 && !on()) { delay(16); runCatching { button.requestFocus() }; tries++ }
+            // Keeps asking each frame until it takes (the page's "lost the remote" safety net, 150 ms later, would otherwise hand it
+            // to the title the remote was last on).
+            awaitFocus("LibraryScreen.closeMenu") { on() || button.tryFocus() }
             closing = false
         }
     }
@@ -702,7 +705,7 @@ private class MenuEntry(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 @Composable
 private fun SortMenu(entries: List<MenuEntry>, width: Dp) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWhenReady("LibraryScreen.sortMenu") }
     MenuCard(width) {
         entries.forEach { e -> MenuRow(e.icon, e.label, e.selected, onClick = e.pick, modifier = if (e.selected) Modifier.focusRequester(first) else Modifier) }
     }
@@ -723,7 +726,7 @@ private fun GenreMenu(
     onClear: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { first.focusWhenReady("LibraryScreen.filterMenu") }
     MenuCard(width) {
         Row(Modifier.fillMaxWidth().padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             SwapLabels("Any", "All", secondOn = matchAll, onClick = { onMode(!matchAll) }, modifier = Modifier.focusRequester(first))
@@ -856,7 +859,7 @@ private class IdleEmpty(val title: String, val body: String?, val action: Pair<S
 private fun Message(title: String, body: String?, action: Pair<String, () -> Unit>?, focus: FocusRequester?) {
     LaunchedEffect(focus) {
         if (focus == null) return@LaunchedEffect
-        repeat(10) { delay(40); if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
+        focus.focusWhenReady("LibraryScreen.message")
     }
     Column(Modifier.fillMaxSize().padding(bottom = 60.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, style = BlushType.headline)
@@ -974,11 +977,7 @@ private fun WindowGrid(
         }
         LaunchedEffect(Unit) {
             if (!takeFocus) return@LaunchedEffect
-            repeat(25) {
-                delay(40)
-                val handle = startId?.let { handles[it] }
-                if (runCatching { handle?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
-            }
+            awaitFocus("LibraryScreen.start") { startId?.let { handles[it] }?.tryFocus() == true }
         }
         DisposableEffect(Unit) {
             back.go = { memory.focusedId?.let { id -> runCatching { handles[id]?.requestFocus() }.getOrNull() == true } ?: false }
@@ -1160,10 +1159,11 @@ private fun GenreRows(
             if (count == 0) return
             val column = col.coerceAtMost(count - 1)
             // The row is built a moment after the page slides to it; the title a moment after that.
-            repeat(40) {
-                if (handles["$genre|$column"] == null) rowStates[genre]?.scrollToItem(column)
-                if (runCatching { handles["$genre|$column"]?.requestFocus() }.getOrNull() == true) return
-                delay(16)
+            // The row's scroll state exists once the row is built; it is scrolled to the title once, as soon as it can be.
+            var scrolled = false
+            awaitFocus("LibraryScreen.genreTile") {
+                if (!scrolled && handles["$genre|$column"] == null) rowStates[genre]?.let { st -> scrolled = true; scope.launch { st.scrollToItem(column) } }
+                handles["$genre|$column"]?.tryFocus() == true
             }
         }
 

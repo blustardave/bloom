@@ -1,6 +1,8 @@
 package app.blush.tv.ui
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import app.blush.tv.data.ErrorLog
 import app.blush.tv.data.logged
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
@@ -517,14 +519,22 @@ fun WithRail(
     }
 
     // Safety net: a page can drop the remote (the row holding it scrolled out of the list and was discarded), after which no
-    // button does anything. If, once the remote has been used, focus is in neither the page nor the bar for ~0.6 s (and no pop-up
-    // has the window), it is put back where it was.
+    // button does anything. This used to be checked every 0.3 s, putting the remote back after ~0.6 s. Now it reacts to the loss
+    // itself: once the remote has been used, if focus is in neither the page nor the bar (and no pop-up has the window) for
+    // 150 ms, it is put back where it was. The short wait lets a screen hand the remote on itself (a menu closing, a panel
+    // swapping), which cancels this. Each time it is needed it goes in Recent errors as "Focus.lost", naming the screen.
+    // Only while this is the screen being shown: opening a title fades the new page in over this one for a quarter of a second,
+    // and this screen, still underneath, must not pull the remote back to itself in that time.
+    val myRoute = remember { app.current }
     LaunchedEffect(Unit) {
-        var lost = 0
-        while (true) {
-            kotlinx.coroutines.delay(300)
-            if (pressedYet && !contentFocused && !nav.focused && !nav.armed && windowInfo.isWindowFocused) lost++ else lost = 0
-            if (lost >= 2) { lost = 0; backToContent() }
+        androidx.compose.runtime.snapshotFlow {
+            app.current == myRoute && pressedYet && !contentFocused && !nav.focused && !nav.armed && windowInfo.isWindowFocused
+        }.collectLatest { lost ->
+            if (!lost) return@collectLatest
+            kotlinx.coroutines.delay(150)
+            ErrorLog.record("Focus.lost", IllegalStateException("The remote was lost on ${app.current::class.simpleName} and put back"))
+            // Getting it back cancels this (the flow turns false); if the page isn't ready to take it, try again a few times.
+            repeat(5) { backToContent(); kotlinx.coroutines.delay(300) }
         }
     }
 

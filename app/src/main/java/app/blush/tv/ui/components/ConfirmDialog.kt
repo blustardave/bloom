@@ -1,5 +1,8 @@
 package app.blush.tv.ui.components
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,12 +99,7 @@ fun PopupRow(label: String, detail: String? = null, modifier: Modifier = Modifie
 @Composable
 fun rememberFirstFocus(): FocusRequester {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        repeat(15) {
-            delay(40)
-            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
-    }
+    LaunchedEffect(Unit) { first.focusWhenReady("Popup.first") }
     return first
 }
 

@@ -1,5 +1,8 @@
 package app.blush.tv.ui.details
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import android.content.Intent
 import app.blush.tv.data.logged
 import android.net.Uri
@@ -251,7 +254,7 @@ fun DetailsScreen(app: AppState, itemId: UUID, preview: BaseItemDto? = null) {
     var bannerFocused by remember { mutableStateOf(false) }
     var playHasFocus by remember { mutableStateOf(false) }
     val hasTarget = nextEpisode != null || episodes.isNotEmpty() || (item != null && item?.type != BaseItemKind.SERIES)
-    LaunchedEffect(item?.id, hasTarget) { if (item != null && !movedOn) { delay(30); runCatching { playFocus.requestFocus() } } }
+    LaunchedEffect(item?.id, hasTarget) { if (item != null && !movedOn) playFocus.focusWhenReady("DetailsScreen.play") { !movedOn } }
     LaunchedEffect(message) { if (message != null) { delay(4000); message = null } }
 
     val current = item
@@ -887,13 +890,8 @@ internal fun Modifier.restorable(id: Any): Modifier {
     if (!wanted) return this.onFocusChanged { if (it.hasFocus) mem.focused = id }
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        // Tried a few times: the page may still be settling (tabs, rows arriving) the first time.
-        var tries = 0
-        while (mem.pending == id && tries < 12) {
-            delay(80)
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) mem.pending = null
-            tries++
-        }
+        // Tried each frame until it takes: the page may still be settling (tabs, rows arriving) the first time.
+        requester.focusWhenReady("DetailsScreen.restore") { mem.pending == id }
         if (mem.pending == id) mem.pending = null
     }
     return this.focusRequester(requester).onFocusChanged { if (it.hasFocus) mem.focused = id }

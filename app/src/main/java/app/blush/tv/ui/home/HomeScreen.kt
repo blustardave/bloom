@@ -1,5 +1,8 @@
 package app.blush.tv.ui.home
 
+import app.blush.tv.ui.components.focusWhenReady
+import app.blush.tv.ui.components.awaitFocus
+import app.blush.tv.ui.components.tryFocus
 import app.blush.tv.data.SurpriseOptions
 import app.blush.tv.data.logged
 import app.blush.tv.ui.components.PopupPanel
@@ -1414,7 +1417,7 @@ private fun SurpriseMe(app: AppState, model: HomeModel, onUp: () -> Unit, modifi
         onChange = { options = it; app.repo.store.surpriseOptions = it },
         onDismiss = {
             editing = false
-            scope.launch { repeat(10) { delay(40); if (runCatching { tune.requestFocus() }.getOrDefault(false)) return@launch } }
+            scope.launch { tune.focusWhenReady("HomeScreen.surpriseOptions") }
         },
     )
 }
