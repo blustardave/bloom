@@ -348,10 +348,18 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
                     afterSaved()
                 }
                 // The banner's titles come first of all.
+                // Today's saved ones are shown at once but in a fresh order (they used to start on the same film every time Home
+                // opened that day); a new random set is then asked for and added after them, so each visit brings new films too.
                 launch {
-                    featured = today?.featured?.takeIf { it.isNotEmpty() } ?: logged("HomeScreen.load") { repo.featured(8) }.getOrDefault(emptyList())
+                    val kept = today?.featured.orEmpty().shuffled()
+                    featured = kept.ifEmpty { logged("HomeScreen.load") { repo.featured(8) }.getOrDefault(emptyList()) }
                     lastHeroChange = System.currentTimeMillis()
                     featuredDone = true
+                    if (kept.isNotEmpty()) {
+                        val fresh = logged("HomeScreen.load") { repo.featured(8) }.getOrDefault(emptyList())
+                        val have = featured.map { it.id }.toHashSet()
+                        featured = featured + fresh.filter { it.id !in have }
+                    }
                 }
                 val limit = repo.store.homeRowSize
                 // Rows that can change during the day are always asked for; the rest come from today's saved Home when it has them.
@@ -546,7 +554,7 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
                     while (pending.isNotEmpty() && waited++ < 300) delay(200)
                     val finished = latest
                     if (pending.isEmpty() && finished.size >= 3) {
-                        val snap = SavedHome(day, signature, finished.filter { it.chips == null }.map { SavedRow(it.key, it.title, it.items, it.playOnClick, it.numbered) }, featured)
+                        val snap = SavedHome(day, signature, finished.filter { it.chips == null }.map { SavedRow(it.key, it.title, it.items, it.playOnClick, it.numbered) }, featured.shuffled().take(8))
                         scope.launch(kotlinx.coroutines.Dispatchers.IO) { HomeCache.write(repo, snap) }
                     }
                 }

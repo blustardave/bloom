@@ -89,6 +89,7 @@ import app.blush.tv.ui.components.RemoteImage
 import app.blush.tv.ui.theme.Blush
 import app.blush.tv.ui.theme.BlushType
 import app.blush.tv.ui.theme.Text
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -243,15 +244,20 @@ private fun TopBar(
     val pos = remember { Animatable(selectedIdx.coerceAtLeast(0).toFloat()) }
     // Where the cursor is heading. With the remote on a circle it carries on past the end of the pill (and is cut off by its
     // edge) rather than fading, so it is already off the pill when it gets there and slides back in from that side.
-    // On Search or Settings the screen's control is a circle outside the pill: out of the bar the cursor goes off that end (as it
-    // fades), so coming back it is already there instead of jumping from the name scrolled to last time.
+    // On Search or Settings the screen's control is a circle outside the pill. Leaving the bar there, the cursor fades out where
+    // it is; once it is gone it is quietly moved to that circle, so coming back it starts there instead of jumping from the name
+    // scrolled to last time.
     val circleHome: Float? = when (selectedKey) { "search" -> -1f; "profile" -> pillKeys.size.toFloat(); else -> null }
     val target: Float? = when {
         idx >= 0 -> idx.toFloat()
         nav.focused && current == "search" -> -1f
         nav.focused && current == "profile" -> pillKeys.size.toFloat()
-        !nav.focused -> circleHome
         else -> null
+    }
+    LaunchedEffect(nav.focused, circleHome) {
+        if (nav.focused || circleHome == null) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { cursorA.value }.first { it <= 0.01f }
+        pos.snapTo(circleHome)
     }
     LaunchedEffect(target) {
         // A spring: a held Left or Right changes the target again and again, and a spring carries its speed from one target to the next
@@ -313,6 +319,8 @@ private fun TopBar(
                 translationY = -(1f - s) * 24.dp.toPx()
             }
             .onFocusChanged {
+                // Coming back before the fade has finished: start at the screen's circle straight away.
+                if (it.hasFocus && !nav.focused && selectedIdx < 0) circleHome?.let { c -> scope.launch { pos.snapTo(c) } }
                 nav.focused = it.hasFocus
                 if (!it.hasFocus) {
                     current = null
@@ -446,23 +454,27 @@ private fun TopBar(
         Box(Modifier.align(Alignment.CenterStart)) {
             CircleButton(
                 selected = selectedKey == "search", shadow = !lite, canFocus = canFocus,
+                // Lit as the cursor arrives, not the moment the remote moves (it used to turn white before the cursor got there).
+                reach = { (-pos.value).coerceIn(0f, 1f) * cursorA.value },
                 onClick = { app.openTab(Route.Search) },
                 modifier = Modifier.onPlaced { searchAt[0] = it }.focusRequester(requester("search")).onFocusChanged { if (it.isFocused) current = "search" }.then(entry("search")),
-            ) { ink, _ -> Icon(Icons.Search, "Search", ink, Modifier.align(Alignment.Center), size = 14.dp) }
+            ) { ink, _, _ -> Icon(Icons.Search, "Search", ink, Modifier.align(Alignment.Center), size = 14.dp) }
         }
         // Profile: the picture as a circle at the right (no shadow, no border), the same size as Search. Under the remote it
         // grows a little and gets a white ring. OK opens Settings.
         Box(Modifier.align(Alignment.CenterEnd)) {
             CircleButton(
                 selected = selectedKey == "profile", shadow = false, canFocus = canFocus, plain = true,
+                reach = { (pos.value - (pillKeys.size - 1)).coerceIn(0f, 1f) * cursorA.value },
                 onClick = { app.openTab(Route.Settings) },
                 modifier = Modifier.onPlaced { profileAt[0] = it }.focusRequester(requester("profile")).onFocusChanged { if (it.isFocused) current = "profile" }.then(entry("profile")),
-            ) { _, focused ->
+            ) { _, focused, lit ->
                 Box(Modifier.fillMaxSize().background(app.accent.color), contentAlignment = Alignment.Center) {
                     Text(user?.name?.take(1)?.uppercase() ?: "?", style = BlushType.caption, color = app.accent.onColor)
                     if (user != null) RemoteImage(app.repo.userImageUrl(user.userId, user.imageTag), Modifier.fillMaxSize())
                 }
-                if (focused || selectedKey == "profile") Box(Modifier.fillMaxSize().border(2.dp, Color.White.copy(alpha = if (focused) 1f else 0.5f), CircleShape))
+                val ring = maxOf(lit, if (selectedKey == "profile") 0.5f else 0f)
+                if (ring > 0.01f) Box(Modifier.fillMaxSize().border(2.dp, Color.White.copy(alpha = ring), CircleShape))
             }
         }
     }
@@ -475,14 +487,18 @@ private fun CircleButton(
     shadow: Boolean,
     canFocus: () -> Boolean,
     onClick: () -> Unit,
+    /** How far the bar's cursor has reached this circle (0 to 1): it turns white and grows with it. */
+    reach: () -> Float,
     modifier: Modifier = Modifier,
     plain: Boolean = false,
-    content: @Composable BoxScope.(ink: Color, focused: Boolean) -> Unit,
+    content: @Composable BoxScope.(ink: Color, focused: Boolean, lit: Float) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val grow by animateFloatAsState(if (focused) 1.14f else 1f, tween(150), label = "circleGrow")
-    val level by animateFloatAsState(if (focused) 1f else if (selected) 0.3f else 0f, tween(200), label = "circleLevel")
+    val rest by animateFloatAsState(if (selected) 0.3f else 0f, tween(200), label = "circleLevel")
+    val lit = reach()
+    val level = maxOf(lit, rest)
+    val grow = 1f + 0.14f * lit
     val fill = if (plain) Color.Transparent else lerp(Color(0xFF23242B), Color.White, level)
     Box(
         modifier
@@ -494,7 +510,7 @@ private fun CircleButton(
             .focusProperties { this.canFocus = canFocus() }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { content(if (focused) Ink else Color.White, focused) }
+    ) { content(lerp(Color.White, Ink, lit), focused, lit) }
 }
 
 /** Lays out a tab screen. The navigation bar itself is drawn above every screen (see [NavBarHost]); this is the screen's side of it. */
