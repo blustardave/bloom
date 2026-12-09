@@ -12,6 +12,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.authenticateUserByName
 import org.jellyfin.sdk.api.client.extensions.authenticateWithQuickConnect
 import org.jellyfin.sdk.api.client.extensions.genresApi
+import org.jellyfin.sdk.api.client.extensions.trickplayApi
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -255,6 +256,24 @@ class Repo(private val jellyfin: Jellyfin, private val baseDevice: DeviceInfo, v
      * address (the old `api_key=`), which is still added as well for servers older than that.
      */
     fun mediaHeaders(): Map<String, String> = api.accessToken?.let { mapOf("Authorization" to "MediaBrowser Token=\"$it\"") } ?: emptyMap()
+
+    /**
+     * The preview pictures Jellyfin makes for skipping through a video ("trickplay"): sheets of small frames, one every
+     * [TrickplayInfoDto.interval] ms. Picks the set nearest 320 pixels wide for [sourceId] (or the item's only set). Null when the
+     * server hasn't made any for this title (it does so in its scheduled tasks, if turned on in the library's settings).
+     */
+    fun trickplay(item: BaseItemDto, sourceId: String?): Pair<Int, org.jellyfin.sdk.model.api.TrickplayInfoDto>? {
+        val all = item.trickplay ?: return null
+        val sets = sourceId?.let { id -> all[id] ?: all[id.replace("-", "")] } ?: all.values.firstOrNull() ?: return null
+        return sets.entries.mapNotNull { (w, info) -> w.toIntOrNull()?.let { it to info } }
+            .filter { it.second.thumbnailCount > 0 }
+            .minByOrNull { kotlin.math.abs(it.first - 320) }
+    }
+
+    /** Address of one sheet of preview pictures (see [trickplay]); fetched with [mediaHeaders]. */
+    fun trickplaySheetUrl(itemId: UUID, width: Int, index: Int, sourceId: String?): String =
+        api.trickplayApi.getTrickplayTileImageUrl(itemId = itemId, width = width, index = index,
+            mediaSourceId = sourceId?.let { runCatching { UUID.fromString(it.replace(Regex("^(.{8})(.{4})(.{4})(.{4})(.{12})$"), "$1-$2-$3-$4-$5")) }.getOrNull() })
 
     /** Portrait poster. Every poster tile asks for the same width ([PosterTileWidth]), so one download serves every screen. */
     fun posterUrl(item: BaseItemDto, maxWidth: Int = PosterTileWidth): String? = when {

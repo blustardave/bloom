@@ -82,6 +82,24 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.199-local): preview pictures, "Still watching?", night mode, critics' score
+- Preview pictures while scrubbing (`ui/player/PlayerExtras.kt` PreviewFrames, `Repo.trickplay`/`trickplaySheetUrl`): Jellyfin's
+  trickplay sheets, fetched with `mediaHeaders()`, kept as compressed bytes (last 3 sheets) and one frame cut out with
+  BitmapRegionDecoder. Shown 208 dp wide above the time label while the marker is being moved; the sheet around the current place
+  is fetched as soon as the timeline is selected. Nothing shows when the server has none (`item.trickplay` empty), which is the
+  case on the owner's server today: it needs "Enable trickplay image extraction" in the library's settings in Jellyfin and the
+  "Generate Trickplay Images" scheduled task. Not yet seen working for that reason.
+- "Are you still watching?": `AppState.unattendedEpisodes` counts episodes that started by themselves; any key in the player and
+  any `go(Route.Player)` sets it to 0. When the third such episode ends, the player stops there and asks (Keep watching / Stop).
+  Settings → Playback switch `askStillWatching` (default on). Not tested end to end (it needs three episodes played through).
+- Night mode (`playback/AudioSink.kt` GainProcessor, `AudioMode.night`, `store.nightMode`): done in Bloom's own sound step, not
+  Android's DynamicsProcessing; that attached, but 5.1 goes out through a DIRECT output thread that skips Android's effects. A
+  compressor (above about -24 dB, 3:1, 10 ms / 350 ms) plus a 5 dB lift and the existing soft limiter; with 6+ channels the centre
+  (dialogue) is raised to 1.5x and the LFE lowered to 0.6x. Forces decoding on the stick when "Send surround sound to the TV" is
+  on. Switch in the player's Settings panel and in Settings → Playback. Checked for underruns on the stick; not judged by ear.
+- Critics' score (`criticRating`, Rotten Tomatoes via the server's metadata) after the ★ score in the title page's Details;
+  the Rating line now shows when any of the three exist.
+
 ### Next CI build (tested as 0.3.198-local): numbered row, libraries open shuffled, wide titles in libraries (item e)
 - Numbered row (`home/Chips.kt` NumberedTile, `HomeRowView`): its posters now line up with the heading like every row's; the
   row starts `NumberAreaWidth` (22 dp, the same as `ContentStart`) further left, so the numbers sit in the page margin. It used

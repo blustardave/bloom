@@ -263,6 +263,16 @@ class Store(private val prefs: Prefs) {
         set(value) = prefs.edit().putBoolean("rowsRememberPlace", value).apply()
 
     /** Carry on to the next episode by itself when one finishes. */
+    /** Night mode in the player: loud parts made quieter and speech lifted (only when the sound is decoded on the stick). */
+    var nightMode: Boolean
+        get() = prefs.getBoolean("nightMode", false)
+        set(value) = prefs.edit().putBoolean("nightMode", value).apply()
+
+    /** Whether to ask "Are you still watching?" after three episodes in a row with no button pressed. */
+    var askStillWatching: Boolean
+        get() = prefs.getBoolean("askStillWatching", true)
+        set(value) = prefs.edit().putBoolean("askStillWatching", value).apply()
+
     var autoNextEpisode: Boolean
         get() = prefs.getBoolean("autoNextEpisode", true)
         set(value) = prefs.edit().putBoolean("autoNextEpisode", value).apply()

@@ -118,6 +118,10 @@ import app.blush.tv.ui.clockText
 import app.blush.tv.ui.components.DropdownRow
 import app.blush.tv.ui.components.FocusSurface
 import app.blush.tv.ui.components.OptionRow
+import app.blush.tv.ui.components.ToggleRow
+import app.blush.tv.ui.components.PopupPanel
+import app.blush.tv.ui.components.PopupRow
+import app.blush.tv.ui.components.rememberFirstFocus
 import app.blush.tv.ui.components.SidePanel
 import app.blush.tv.ui.components.StepperRow
 import app.blush.tv.ui.components.Icon
@@ -171,7 +175,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
     // Sends surround sound to the TV/soundbar as it is (passthrough) by default; switched to decoding it here while
     // the speed isn't normal, because passed-through sound can't be sped up (and the picture follows the sound).
     // Volume away from 100% (or a changed speed) needs the sound decoded here: passed-through surround ignores volume.
-    val audioSink = remember { AudioMode().also { it.decodeHere = !repo.store.passthroughAudio } }
+    val audioSink = remember { AudioMode().also { it.decodeHere = !repo.store.passthroughAudio || repo.store.nightMode; it.night = repo.store.nightMode } }
     val player = remember {
         val renderers = SpeedFriendlyRenderersFactory(context, audioSink, softwareGain = true)
             // Use the device's own decoders first, and the bundled FFmpeg decoder for anything they can't handle (DTS, TrueHD …).
@@ -201,6 +205,10 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
 
     var item by remember { mutableStateOf(route.item) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
+    // The preview pictures for skipping through (only once the full item, which lists them, has arrived with its stream).
+    val previewFrames = remember(item.id, item.trickplay != null, source?.mediaSource?.id) {
+        source?.let { PreviewFrames.of(repo, item, it.mediaSource.id) }
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
@@ -229,6 +237,8 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         else logged("PlayerScreen.volumeBoost") { android.media.audiofx.LoudnessEnhancer(audioSession) }.getOrNull()
     }
     DisposableEffect(booster) { onDispose { runCatching { booster?.release() } } }
+    var nightMode by remember { mutableStateOf(repo.store.nightMode) }
+    var stillWatching by remember { mutableStateOf(false) }
     LaunchedEffect(booster, volume) {
         booster ?: return@LaunchedEffect
         // The same scale as gainFor: +9 dB at 150% (the target is in hundredths of a decibel).
@@ -382,6 +392,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
 
     fun playNext() {
         val next = nextEpisode ?: return
+        stillWatching = false
         creditsDismissed = true
         stopAndReport()
         source = null
@@ -451,7 +462,12 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                     source?.let { s -> reportScope.launch { repo.reportStart(s, pos) } }
                 }
                 if (state == Player.STATE_ENDED) {
-                    if (nextEpisode != null && repo.store.autoNextEpisode) playNext() else {
+                    // Three episodes in a row have played with no button pressed: ask before starting another, so a show
+                    // doesn't run on all night to an empty room (and your place isn't lost).
+                    if (nextEpisode != null && repo.store.autoNextEpisode && repo.store.askStillWatching && app.unattendedEpisodes >= 2) {
+                        stopAndReport()
+                        stillWatching = true
+                    } else if (nextEpisode != null && repo.store.autoNextEpisode) { app.unattendedEpisodes++; playNext() } else {
                         stopAndReport()
                         app.back()
                     }
@@ -617,7 +633,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
     fun applyAudioMode(then: () -> Unit = {}) {
         // Sound is decoded here from the start (so volume just works); only when passed through to the TV
         // does a changed speed need it switched, which restarts the audio briefly.
-        val decodeHere = !repo.store.passthroughAudio || speed != 1f
+        val decodeHere = !repo.store.passthroughAudio || speed != 1f || nightMode
         if (audioSink.decodeHere != decodeHere) {
             audioSink.decodeHere = decodeHere
             val params = player.trackSelectionParameters
@@ -630,6 +646,13 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         } else {
             then()
         }
+    }
+
+    fun chooseNightMode(on: Boolean) {
+        nightMode = on
+        repo.store.nightMode = on
+        audioSink.night = on
+        applyAudioMode()
     }
 
     fun chooseSpeed(v: Float) {
@@ -832,6 +855,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 }
                 if (event.type == KeyEventType.KeyDown) {
                     lastInteraction = System.currentTimeMillis()
+                    app.unattendedEpisodes = 0
                     when (event.nativeKeyEvent.keyCode) {
                         AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player.isPlaying) player.pause() else player.play(); poke(); return@onPreviewKeyEvent true }
                         AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); return@onPreviewKeyEvent true }
@@ -1118,6 +1142,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                             Text(clockText(position), style = BlushType.label, color = Blush.colors.text, maxLines = 1)
                         }
                         SeekBar(
+                            frames = previewFrames,
                             position = position,
                             duration = duration,
                             buffered = buffered,
@@ -1328,6 +1353,8 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 qualityNow = s?.let { qualityNowText(it) },
                 speed = speed,
                 onSpeed = { chooseSpeed(it) },
+                nightMode = nightMode,
+                onNightMode = { chooseNightMode(it) },
                 info = s?.let {
                     val showing = player.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && g.isSelected }
                     statsForNerds(
@@ -1347,6 +1374,24 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 }.orEmpty(),
                 onClose = { closePanel() },
             )
+        }
+        if (stillWatching) {
+            val next = nextEpisode
+            PopupPanel(
+                onDismiss = { stillWatching = false; app.back() },
+                title = "Are you still watching?",
+                body = next?.let { e ->
+                    val code = listOfNotNull(e.parentIndexNumber?.let { "S$it" }, e.indexNumber?.let { "E$it" }).joinToString(" ")
+                    "Up next: " + listOfNotNull(code.ifEmpty { null }, e.name).joinToString(" · ")
+                },
+            ) {
+                val first = rememberFirstFocus()
+                PopupRow("Keep watching", accent = true, modifier = Modifier.focusRequester(first), onClick = {
+                    app.unattendedEpisodes = 0
+                    playNext()
+                })
+                PopupRow("Stop", onClick = { stillWatching = false; app.back() })
+            }
         }
     }
 }
@@ -1538,6 +1583,7 @@ private fun BufferingIndicator(modifier: Modifier = Modifier) {
  */
 @Composable
 private fun SeekBar(
+    frames: PreviewFrames?,
     position: Long,
     duration: Long,
     buffered: Long,
@@ -1551,6 +1597,8 @@ private fun SeekBar(
     var scrub by remember { mutableStateOf<Long?>(null) }
     var held by remember { mutableStateOf(false) }
     var repeats by remember { mutableIntStateOf(0) }
+    // The preview pictures around where you are are fetched as soon as the timeline is selected, so the first press has one to show.
+    LaunchedEffect(focused, frames) { if (focused && frames != null) frames.frame(frames.frameAt(position)) }
     // Seek a moment after the last press, once the button is released.
     LaunchedEffect(scrub, held) {
         val target = scrub ?: return@LaunchedEffect
@@ -1617,8 +1665,26 @@ private fun SeekBar(
                     .clip(CircleShape)
                     .background(Color.White),
             )
-            // While scrubbing, the time you'll land on floats above the marker.
+            // While scrubbing, the time you'll land on floats above the marker, with the picture from that moment above it
+            // (when the server has made preview pictures). The last picture stays up while the next one loads.
             val target = scrub
+            if (target != null && frames != null) {
+                var picture by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                val wanted = frames.frameAt(target)
+                LaunchedEffect(wanted) { frames.frame(wanted)?.let { picture = it } }
+                val pw = 208.dp
+                val ph = pw / frames.aspect
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = (maxWidth * fraction - pw / 2).coerceIn(0.dp, maxWidth - pw), y = -(36.dp + ph / 2))
+                        .size(pw, ph)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF14151B)),
+                ) {
+                    picture?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                }
+            }
             if (target != null) {
                 Text(
                     clockText(target),
@@ -1881,6 +1947,8 @@ private fun SettingsPanel(
     qualityNow: String?,
     speed: Float,
     onSpeed: (Float) -> Unit,
+    nightMode: Boolean,
+    onNightMode: (Boolean) -> Unit,
     info: List<StatRow>,
     onClose: () -> Unit,
 ) {
@@ -1970,6 +2038,9 @@ private fun SettingsPanel(
                 items(speedOptions, key = { "v$it" }) { v ->
                     OptionRow(speedLabel(v), null, selected = speed == v, onClick = { onSpeed(v); close("speed") })
                 }
+            }
+            item(key = "night") {
+                ToggleRow("Night mode", nightMode, onToggle = { onNightMode(!nightMode) }, detail = "Quieter loud parts, clearer speech")
             }
             if (info.isNotEmpty()) {
                 item(key = "info") { DropdownRow("Stats for nerds", "", open == "info", { toggle("info") }, requester = headers.getValue("info")) }

@@ -780,6 +780,8 @@ private fun PlaybackPane(app: AppState) {
     var bitrate by remember { mutableStateOf(store.maxBitrate) }
     var passthrough by remember { mutableStateOf(store.passthroughAudio) }
     var autoNext by remember { mutableStateOf(store.autoNextEpisode) }
+    var askStill by remember { mutableStateOf(store.askStillWatching) }
+    var night by remember { mutableStateOf(store.nightMode) }
     var autoSkip by remember { mutableStateOf(store.autoSkipIntro) }
     var matchRate by remember { mutableStateOf(store.matchFrameRate) }
     var audioLang by remember { mutableStateOf(store.defaultAudioLang) }
@@ -815,6 +817,8 @@ private fun PlaybackPane(app: AppState) {
         }
         card("behaviour", "While watching") {
             ToggleRow("Play the next episode automatically", autoNext, detail = "Off: the player closes when an episode ends", onToggle = { autoNext = !autoNext; store.autoNextEpisode = autoNext })
+            if (autoNext) ToggleRow("Ask \"Are you still watching?\"", askStill, detail = "After three episodes in a row with no button pressed, so a show doesn't play on all night", onToggle = { askStill = !askStill; store.askStillWatching = askStill })
+            ToggleRow("Night mode", night, detail = "Loud parts quieter and speech clearer, for watching at a low volume. Also in the player's settings", onToggle = { night = !night; store.nightMode = night })
             ToggleRow("Skip intros automatically", autoSkip, detail = "Off: a Skip intro button shows instead. Only for episodes your server has marked intros on", onToggle = { autoSkip = !autoSkip; store.autoSkipIntro = autoSkip })
             // Fire OS only offers apps the film rates while its own setting is on (see DisplayRate in the player).
             val view = androidx.compose.ui.platform.LocalView.current

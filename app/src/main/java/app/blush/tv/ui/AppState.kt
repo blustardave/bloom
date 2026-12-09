@@ -104,7 +104,11 @@ class AppState(val repo: Repo) {
     /** Where you were on a title's page (tab and tile), restored when you come back to it with Back. */
     val detailsMemory = mutableMapOf<UUID, DetailsMemory>()
 
+    /** Episodes that have started by themselves one after another with no button pressed (see the player's "Still watching?"). */
+    var unattendedEpisodes = 0
+
     fun go(route: Route) {
+        if (route is Route.Player) unattendedEpisodes = 0
         // A double press must not open the same page twice.
         if (stack.lastOrNull() == route) return
         // Opening a title afresh starts it afresh; only coming back to it (Back) restores where you were.

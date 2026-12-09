@@ -836,11 +836,13 @@ private fun InfoTab(app: AppState, item: BaseItemDto) {
             durationText(item.runTimeTicks)?.let { Fact("Duration") { FactText(it) } }
             (item.premiereDate?.let { longDate.format(it) } ?: item.productionYear?.toString())?.let { Fact("Release date") { FactText(it) } }
             item.genres?.takeIf { it.isNotEmpty() }?.let { Fact("Genre") { FactText(it.joinToString(", ")) } }
-            item.officialRating?.let { rating ->
+            if (item.officialRating != null || item.communityRating != null || item.criticRating != null) {
                 Fact("Rating") {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Badge(rating)
+                        item.officialRating?.let { Badge(it) }
                         item.communityRating?.let { FactText("★ %.1f".format(it)) }
+                        // The critics' score (Rotten Tomatoes, as the server's metadata gives it).
+                        item.criticRating?.let { FactText("·  ${it.toInt()}% critics") }
                     }
                 }
             }
