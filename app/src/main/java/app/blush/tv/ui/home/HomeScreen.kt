@@ -159,6 +159,12 @@ val HomeRowOrderable = HomeRowOptions.filterNot { it.first == "surprise" }
     .flatMap { if (it.first == "foryou") listOf(it, "genre" to "Genre rows") else listOf(it) }
 
 /** How a poster behaves under the remote (Settings → Home). */
+/** How long the page must have been still before rows ahead are built (see [RowsAhead]). */
+private const val StillMs = 220L
+
+/** How often the banner's progress bar moves on. */
+private const val HeroTickMs = 100L
+
 private const val TileNow = 0       // opens the moment the remote reaches it
 private const val TilePosters = 2   // never opens
 
@@ -226,7 +232,12 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
     // When the page prefetches the next row it builds 7 of its tiles ahead of time, not the default 2, so a row scrolling in for the
     // first time doesn't build the rest of its tiles in the frame it appears (the first-scroll stutter).
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-    val listState = LazyListState(prefetchStrategy = RowsAhead(ahead = 2, nested = 7))
+    /** Builds rows ahead of the remote, but only while the page is still (see [RowsAhead]). */
+    internal val rowsAhead = RowsAhead(ahead = 2, nested = 9, still = { pageStill() })
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val listState: LazyListState = LazyListState(prefetchStrategy = rowsAhead)
+    /** Nothing moving and no arrow pressed for a moment. */
+    fun pageStill(): Boolean = !listState.isScrollInProgress && android.os.SystemClock.uptimeMillis() - lastMove > StillMs
     val focus = FocusMemory()
     val railReturn = RailReturn()
     /** The last arrow press (the background picture warming waits while the remote is in use). */
@@ -1062,16 +1073,30 @@ fun HomeScreen(app: AppState, model: HomeModel) {
             delay(50)
         }
     }
+    // Once the page has come to rest, the rows ahead of it are built (never while it moves; see RowsAhead).
+    LaunchedEffect(model) {
+        var wasStill = true
+        while (true) {
+            delay(60)
+            val still = model.pageStill()
+            if (still && !wasStill) model.rowsAhead.resume(model.listState.layoutInfo)
+            wasStill = still
+        }
+    }
     // The banner's clock: it runs only while you're on the banner. The navigation bar, the dots and scrolling down pause it; when it reaches the end the next title comes in.
+    // It ticks ten times a second, not every frame: each tick redraws the whole screen on the stick (its graphics chip can't
+    // redraw just the dots), and at 60 a second that kept it nearly flat out the whole time the banner was showing, so the
+    // first move down had nothing to spare. The bar it fills is small enough that the steps don't show.
     LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
-            val now = androidx.compose.runtime.withFrameNanos { it }
-            val dt = if (last == 0L) 0L else (now - last) / 1_000_000L
+            delay(HeroTickMs)
+            val now = android.os.SystemClock.uptimeMillis()
+            val dt = if (last == 0L) 0L else now - last
             last = now
             val running = !Lite.on && model.featured.size > 1 && model.heroFocused && !model.pagerFocused && nav?.focused != true
-            if (!running) { if (dt > 100) last = 0L; delay(120); last = 0L; continue }
-            model.heroProgress = (model.heroProgress + dt.coerceAtMost(100L).toFloat() / HeroRotateMs).coerceAtMost(1f)
+            if (!running) { last = 0L; continue }
+            model.heroProgress = (model.heroProgress + dt.coerceAtMost(250L).toFloat() / HeroRotateMs).coerceAtMost(1f)
             if (model.heroProgress >= 1f) model.showHero(model.heroIndex + 1)
         }
     }
