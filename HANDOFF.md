@@ -82,6 +82,21 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (0.3.200+): owner's feedback round (wide tiles, fast scrolling, nav dot, numbered row)
+- Library wide tiles (`layoutGrid`, `FeatureTile`): the thumbnail (else backdrop, else poster; `onError` moves to the next, so a
+  failed picture never leaves a blank tile), shown whole at 16:9 across two places with the name, year · score and the start of
+  the story in the height left over (no cropping). About every other row (`r - lastWideRow >= 2`), or the very next row when that
+  title scores 8.2+ (`FeatureBackToBack`). Seen on the stick: thumbnails, back-to-back rows. The 16:9 layout is NOT yet seen.
+- Library: Left from "All" (first option of the bar) is cancelled; it used to drop onto the grid and slide it a row.
+- Nav bar (`SideRail.kt`): on Search or Settings, leaving the bar sends the cursor off the pill towards that circle
+  (`circleHome`), and re-entering snaps it there, so it no longer jumps from the last name scrolled to. NOT yet tested.
+- Numbered row (`NumberedTile`): the place with the remote grows into its wide picture (`NumWideWidth`, 16:9 at its height) using
+  the poster rows' `RowOpen` (later places drawn shifted right); from the row above it extends the last fifth over 240 ms. The
+  row's end room allows for the wide place. NOT yet tested.
+- Home fast scrolling (`RowPrefetch.kt` RowsAhead): rows are built two ahead in the direction of travel (was one), each with its
+  first 7 tiles; quick separate presses are dropped once the page is 1.5 rows behind (held keys: half a row, as before), so the
+  remote can't run onto rows not built yet. NOT yet measured on the stick. Library grid unchanged (already builds 2 rows ahead).
+
 ### Next CI build (tested as 0.3.199-local): preview pictures, "Still watching?", night mode, critics' score
 - Preview pictures while scrubbing (`ui/player/PlayerExtras.kt` PreviewFrames, `Repo.trickplay`/`trickplaySheetUrl`): Jellyfin's
   trickplay sheets, fetched with `mediaHeaders()`, kept as compressed bytes (last 3 sheets) and one frame cut out with

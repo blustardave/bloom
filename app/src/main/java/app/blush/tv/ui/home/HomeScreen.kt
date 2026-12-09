@@ -226,7 +226,7 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
     // When the page prefetches the next row it builds 7 of its tiles ahead of time, not the default 2, so a row scrolling in for the
     // first time doesn't build the rest of its tiles in the frame it appears (the first-scroll stutter).
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-    val listState = LazyListState(prefetchStrategy = androidx.compose.foundation.lazy.LazyListPrefetchStrategy(nestedPrefetchItemCount = 7))
+    val listState = LazyListState(prefetchStrategy = RowsAhead(ahead = 2, nested = 7))
     val focus = FocusMemory()
     val railReturn = RailReturn()
     /** The last arrow press (the background picture warming waits while the remote is in use). */
@@ -1249,10 +1249,10 @@ fun HomeScreen(app: AppState, model: HomeModel) {
                             // A held key repeats faster than the page can follow. A repeat is only taken once the page has
                             // nearly caught up with focus (within about half a row), so the next row is always built already.
                             val held = e.nativeKeyEvent.repeatCount > 0
-                            if (held) {
-                                val behind = model.lag(index, anchorPx)
-                                if (behind != null && behind.first > behind.second * 0.5f) return@onPreviewKeyEvent true
-                            }
+                            // Quick separate presses are paced too, just more loosely: once the page is a row and a half behind,
+                            // a press waits (is dropped) rather than sending the remote to a row that isn't built yet.
+                            val behind = model.lag(index, anchorPx)
+                            if (behind != null && behind.first > behind.second * (if (held) 0.5f else 1.5f)) return@onPreviewKeyEvent true
                             val pace = 2.0f
                             model.moving = scope.launch { model.goToRow(target, anchorPx, held, pxPerMs = pace * density.density) }
                             true
@@ -1526,7 +1526,7 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
         val pad = (room - used).coerceAtLeast(22.dp.roundToPx()) + 8.dp.roundToPx()
         // The numbered row has only ten (large) places, so it would stop sliding half way along and the rest of the presses would
         // only move the ring; it keeps sliding, like the other rows, until its last three are showing.
-        if (row.numbered && total > 3) (total - 3) to (room - 3 * tileWidth.roundToPx() - 2 * gap).coerceAtLeast(22.dp.roundToPx()).toDp()
+        if (row.numbered && total > 3) (total - 3) to (room - 2 * tileWidth.roundToPx() - (NumberAreaWidth + NumWideWidth).roundToPx() - 2 * gap).coerceAtLeast(22.dp.roundToPx()).toDp()
         else (total - window).coerceAtLeast(0) to pad.toDp()
     }
     /** Slides the row so item [index] sits at the heading (the content's left edge). Focus itself never scrolls a row. */
