@@ -95,7 +95,11 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
   row's end room allows for the wide place. NOT yet tested.
 - Home fast scrolling (`RowPrefetch.kt` RowsAhead): rows are built two ahead in the direction of travel (was one), each with its
   first 7 tiles; quick separate presses are dropped once the page is 1.5 rows behind (held keys: half a row, as before), so the
-  remote can't run onto rows not built yet. NOT yet measured on the stick. Library grid unchanged (already builds 2 rows ahead).
+  remote can't run onto rows not built yet. Library grid unchanged (already builds 2 rows ahead).
+- Tested on the stick as 0.3.204-local: 16:9 wide library tiles with story (pictures now asked at 640 wide, Home's size, so they
+  share its downloads; at 720 one took ~3 s), numbered row growing wide (its wide pictures now prefetched like other rows'),
+  nav dot leaving towards Search and no sweep on return, 12 quick Down taps on Home ending with the highlight on a tile.
+  Not tested: the nav dot from Settings (same code path as Search).
 
 ### Next CI build (tested as 0.3.199-local): preview pictures, "Still watching?", night mode, critics' score
 - Preview pictures while scrubbing (`ui/player/PlayerExtras.kt` PreviewFrames, `Repo.trickplay`/`trickplaySheetUrl`): Jellyfin's

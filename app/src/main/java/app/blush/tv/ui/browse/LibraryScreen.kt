@@ -939,7 +939,7 @@ private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeig
         LiteTile(width = width, aspect = 16f / 9f, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
             // The thumbnail, else the backdrop; if a picture fails to load the next one is tried, so the tile is never left blank.
             val urls = remember(item.id) {
-                listOfNotNull(app.repo.thumbUrl(item, 720).takeIf { app.repo.hasThumb(item) }, app.repo.backdropUrl(item, 720), app.repo.posterUrl(item)).distinct()
+                listOfNotNull(app.repo.thumbUrl(item, 640).takeIf { app.repo.hasThumb(item) }, app.repo.backdropUrl(item, 640), app.repo.posterUrl(item)).distinct()
             }
             var at by remember(item.id) { mutableIntStateOf(0) }
             urls.getOrNull(at)?.let { url ->

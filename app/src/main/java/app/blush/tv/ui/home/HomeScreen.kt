@@ -1494,14 +1494,14 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
         }
         // Along this row: the next two tiles and the one before.
         var slot = 0
-        for (j in intArrayOf(i + 1, i + 2, i - 1)) { want(slot++, if (!growsWide) null else row.items.getOrNull(j)) }
+        for (j in intArrayOf(i + 1, i + 2, i - 1)) { want(slot++, if (!growsWide && !row.numbered) null else row.items.getOrNull(j)) }
         slot = 3
         // Up and down: the tile at the left of the row above and of the row below, which is where the remote lands, so it is
         // already there (not blank) when it arrives. This also runs from the Continue watching row.
         val at = model.rows.indexOf(row)
         for (r in intArrayOf(at - 1, at + 1)) {
             val other = model.rows.getOrNull(r)
-            want(slot++, if (other == null || other.playOnClick || other.numbered || other.chips != null) null else other.items.getOrNull(other.state.firstVisibleItemIndex.coerceAtLeast(0)))
+            want(slot++, if (other == null || other.playOnClick || other.chips != null) null else other.items.getOrNull(other.state.firstVisibleItemIndex.coerceAtLeast(0)))
         }
     }
     // How many items (up to six, View all counting as one) sit on screen when the row is scrolled as far as it goes; a row
