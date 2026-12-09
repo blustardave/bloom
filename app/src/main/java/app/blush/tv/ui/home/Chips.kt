@@ -26,6 +26,16 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
 import app.blush.tv.ui.theme.BlushType
 import androidx.compose.ui.unit.sp
@@ -150,6 +160,8 @@ internal val NumberAreaWidth = 22.dp
 private val NumberedInfoHeight = 18.dp
 /** One place in the row: the number's room plus the poster. */
 internal val NumberedWidth = NumberAreaWidth + NumPosterWidth
+/** How wide the place with the remote grows: its wide picture at the poster's height. */
+internal val NumWideWidth = NumPosterHeight * 16f / 9f
 
 /**
  * One place in the numbered row, set like Netflix's: a big number in the page's own colour with a thin light outline, bottom
@@ -170,8 +182,37 @@ internal fun NumberedTile(
     blockLeft: Boolean = false,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
+    /** The row's record of which tile is showing wide, this tile's key and place in it, and the last key pressed (see HoverPosterTile). */
+    rowOpen: RowOpen? = null,
+    tileKey: String = "",
+    index: Int = 0,
+    lastKey: () -> androidx.compose.ui.input.key.Key? = { null },
 ) {
     val size = if (rank >= 10) 78 else 100
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Like the poster rows: the place with the remote grows into the title's wide picture, and the places after it are drawn
+    // shifted right (nothing in the row is re-measured). Arriving from the row above, it extends the last part of its width;
+    // along the row it is simply there.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val slotPx = with(density) { NumberedWidth.roundToPx() }
+    val extraPx = with(density) { (NumWideWidth - NumPosterWidth).toPx() }
+    var open by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val grow = remember { androidx.compose.animation.core.Animatable(1f) }
+    fun claim(f: Float) { if (rowOpen != null) { rowOpen.key = tileKey; rowOpen.index = index; rowOpen.width = slotPx + extraPx * f } }
+    fun release() { if (rowOpen != null && rowOpen.key == tileKey) { rowOpen.key = null; rowOpen.index = -1 } }
+    androidx.compose.runtime.DisposableEffect(tileKey) { onDispose { release() } }
+    val wideFocus: Modifier = if (rowOpen == null) Modifier else Modifier.onFocusChanged {
+        if (it.hasFocus == open) return@onFocusChanged
+        open = it.hasFocus
+        if (open) {
+            val down = lastKey() == androidx.compose.ui.input.key.Key.DirectionDown
+            if (down) claim(0.8f) else claim(1f)
+            if (down) scope.launch {
+                grow.snapTo(0.8f)
+                grow.animateTo(1f, androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { if (open) claim(value) }
+            } else scope.launch { grow.snapTo(1f) }
+        } else release()
+    }
     fun numberStyle(draw: androidx.compose.ui.graphics.drawscope.DrawStyle) = TextStyle(
         fontFamily = FontFamily(Typeface.create("sans-serif-black", Typeface.NORMAL)),
         fontSize = size.sp,
@@ -188,23 +229,36 @@ internal fun NumberedTile(
         val rest = listOfNotNull(item.productionYear?.toString(), item.genres.orEmpty().take(3).joinToString(", ").ifEmpty { null }).joinToString(" · ")
         score to rest
     }
-    Box(Modifier.width(NumberedWidth)) {
+    Box(
+        Modifier
+            .graphicsLayer { translationX = rowOpen?.shiftFor(index, slotPx) ?: 0f }
+            .layout { m, c ->
+                val w = if (rowOpen != null && rowOpen.key == tileKey) rowOpen.width.roundToInt() else slotPx
+                val placeable = m.measure(c.copy(minWidth = w, maxWidth = w))
+                layout(slotPx, placeable.height) { placeable.placeRelative(0, 0) }
+            },
+    ) {
         androidx.compose.foundation.layout.Column {
             FocusSurface(
                 onClick = onClick,
                 onFocused = onFocused,
                 onLongPress = onLongPress,
                 modifier = modifier
+                    .then(wideFocus)
                     .padding(start = NumberAreaWidth)
-                    .width(NumPosterWidth)
+                    .fillMaxWidth()
                     .height(NumPosterHeight)
                     .then(if (blockLeft) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier),
                 focusedScale = 1f,
                 background = Blush.colors.surface,
             ) {
-                val poster = repo.posterUrl(item)
-                if (poster == null) Text(item.displayTitle(), modifier = Modifier.align(Alignment.BottomStart).padding(10.dp), maxLines = 3)
-                RemoteImage(poster, Modifier.fillMaxSize(), crossfade = false)
+                if (open) {
+                    Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(NumWideWidth, NumPosterHeight)) { HoverThumb(repo, item, crossfade = false) }
+                } else {
+                    val poster = repo.posterUrl(item)
+                    if (poster == null) Text(item.displayTitle(), modifier = Modifier.align(Alignment.BottomStart).padding(10.dp), maxLines = 3)
+                    RemoteImage(poster, Modifier.fillMaxSize(), crossfade = false)
+                }
                 ProgressLine(item.progress())
             }
             // Score, then year and first genre, under the poster's own left edge.

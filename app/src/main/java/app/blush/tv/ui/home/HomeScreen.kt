@@ -1679,7 +1679,8 @@ private fun HomeRowView(app: AppState, model: HomeModel, row: HomeRow, isFirst: 
                         }
                     }
                     if (row.numbered) {
-                        NumberedTile(repo, item, i + 1, onClick = onClick, onFocused = onFocused, blockLeft = i == 0, modifier = tileModifier, onLongPress = openMenu)
+                        NumberedTile(repo, item, i + 1, onClick = onClick, onFocused = onFocused, blockLeft = i == 0, modifier = tileModifier, onLongPress = openMenu,
+                            rowOpen = rowOpen, tileKey = key, index = i, lastKey = { model.lastKey })
                     } else if (row.playOnClick) {
                         // Continue watching: wide, with episode details underneath.
                         val episode = item.type == BaseItemKind.EPISODE
@@ -1751,7 +1752,7 @@ private val PosterHeight = PosterWidth * 1.5f
  * do it, instead of the whole row laying itself out again on every press.
  */
 @androidx.compose.runtime.Stable
-private class RowOpen {
+internal class RowOpen {
     var key by mutableStateOf<String?>(null)
     var index by androidx.compose.runtime.mutableIntStateOf(-1)
     /** How wide the open tile is drawn, in pixels. */
@@ -1899,7 +1900,7 @@ private fun BoxScope.TileThumb(repo: Repo, item: BaseItemDto, on: Boolean, mode:
 }
 
 @Composable
-private fun BoxScope.HoverThumb(repo: Repo, item: BaseItemDto, crossfade: Boolean = true) {
+internal fun BoxScope.HoverThumb(repo: Repo, item: BaseItemDto, crossfade: Boolean = true) {
     // Fades in over the plain tile once it arrives (usually already fetched), rather than cutting in.
     RemoteImage(repo.thumbUrl(item, 640) ?: repo.posterUrl(item, 640), Modifier.fillMaxSize(), crossfade = crossfade)
     // A title with no thumbnail of its own gets its logo (or name) over the picture it does have.
