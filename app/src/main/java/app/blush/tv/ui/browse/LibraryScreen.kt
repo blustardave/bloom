@@ -583,7 +583,9 @@ private fun Segmented(
                     modifier = Modifier
                         .height(height - 4.dp)
                         .onGloballyPositioned { xs[i] = it.positionInParent().x.toInt(); ws[i] = it.size.width }
-                        .let { if (i == 0 && firstRequester != null) it.focusRequester(firstRequester) else it },
+                        .let { if (i == 0 && firstRequester != null) it.focusRequester(firstRequester) else it }
+                        // Left from the first option stays put (searching left found nothing on the bar and dropped onto the grid).
+                        .let { if (i == 0) it.focusProperties { left = FocusRequester.Cancel } else it },
                 ) { focused ->
                     Text(
                         label,
@@ -860,7 +862,8 @@ private fun PagedGrid(
             back = back,
             onNeedMore = { scope.launch { feed.more() } },
             feature = if (wide || !featureWide) null else { item ->
-                (item.communityRating ?: 0f) >= FeatureRating && item.userData?.played != true && app.repo.backdropUrl(item) != null
+                (item.communityRating ?: 0f) >= FeatureRating && item.userData?.played != true &&
+                    (app.repo.hasThumb(item) || app.repo.backdropUrl(item) != null)
             },
         ) { item, w, pictureHeight ->
             if (wide) WideTile(app, item, w)
@@ -931,8 +934,20 @@ private fun WideTile(app: AppState, item: BaseItemDto, width: Dp) {
 private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeight: Dp) {
     Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         LiteTile(width = width, aspect = width / pictureHeight, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
-            // The backdrop rather than the thumbnail: it is cut to the posters' height, which would clip a name printed on a thumbnail.
-            RemoteImage(app.repo.backdropUrl(item, 720), Modifier.fillMaxSize().fadeInOver(Blush.colors.surface), crossfade = false)
+            // The thumbnail, else the backdrop; if a picture fails to load the next one is tried, so the tile is never left blank.
+            val urls = remember(item.id) {
+                listOfNotNull(app.repo.thumbUrl(item, 720).takeIf { app.repo.hasThumb(item) }, app.repo.backdropUrl(item, 720), app.repo.posterUrl(item)).distinct()
+            }
+            var at by remember(item.id) { mutableIntStateOf(0) }
+            urls.getOrNull(at)?.let { url ->
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val request = remember(url) { coil3.request.ImageRequest.Builder(context).data(url).build() }
+                coil3.compose.AsyncImage(
+                    model = request, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().fadeInOver(Blush.colors.surface),
+                    onError = { at++ },
+                )
+            }
             ProgressLine(item.progress())
         }
         Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -946,10 +961,13 @@ private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeig
 /** The lowest score for a title to be shown wide in a library ([layoutGrid]). */
 private const val FeatureRating = 7.5f
 
+/** A wide title may follow one in the row just above only if it scores at least this. */
+private const val FeatureBackToBack = 8.2f
+
 /**
  * Where each title sits when some take two places ([feature]). Filled row by row in list order: a title that qualifies is made wide
- * if there are two places left in its row, its row has no other wide one, and the last row with one is at least three rows up (so
- * roughly one row in three has one, never two rows in a row). Worked out again as more titles arrive; earlier rows never change.
+ * if there are two places left in its row, its row has no other wide one, and the last row with one is at least two rows up (or
+ * the row just above, when this title scores [FeatureBackToBack] or more), so roughly every other row has one. Worked out again as more titles arrive; earlier rows never change.
  */
 private class GridLayout(val rowStart: IntArray, val wide: BooleanArray, val slot: IntArray) {
     val rows get() = rowStart.size
@@ -966,7 +984,9 @@ private fun layoutGrid(list: List<BaseItemDto>, columns: Int, feature: ((BaseIte
     for (i in 0 until n) {
         if (used >= columns) { starts.add(i); used = 0 }
         val r = starts.size - 1
-        val w = feature != null && r - lastWideRow >= 3 && used <= columns - 2 && feature(list[i])
+        // About every other row; two rows running only when the second one's title is very highly rated.
+        val gapOk = r - lastWideRow >= 2 || (r - lastWideRow == 1 && (list[i].communityRating ?: 0f) >= FeatureBackToBack)
+        val w = feature != null && r != lastWideRow && gapOk && used <= columns - 2 && feature(list[i])
         if (w) lastWideRow = r
         wide[i] = w
         slot[i] = used
