@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -244,8 +245,8 @@ private fun TopBar(
     // edge) rather than fading, so it is already off the pill when it gets there and slides back in from that side.
     val target: Float? = when {
         idx >= 0 -> idx.toFloat()
-        nav.focused && current == "search" -> -1.3f
-        nav.focused && current == "profile" -> pillKeys.size + 0.3f
+        nav.focused && current == "search" -> -1f
+        nav.focused && current == "profile" -> pillKeys.size.toFloat()
         else -> null
     }
     LaunchedEffect(target) {
@@ -256,9 +257,11 @@ private fun TopBar(
 
     // The moment the remote leaves the bar the cursor is on the current screen's name (it dims there), so it never fades on the name
     // that was scrolled to, and coming back never starts from it.
-    LaunchedEffect(nav.focused, selectedIdx) {
-        // (Going in, the remote always lands on the current screen's name, so the cursor starts there as well.)
-        if (selectedIdx >= 0 && pos.value != selectedIdx.toFloat()) pos.snapTo(selectedIdx.toFloat())
+    // Leaving the bar (Back or Down), the cursor slides back to the current screen's name as it dims, rather than jumping there
+    // at full brightness (which also hid that name's white label in the white cursor for a frame). A different page being
+    // opened while the remote is elsewhere still just puts it there.
+    LaunchedEffect(selectedIdx) {
+        if (!nav.focused && selectedIdx >= 0 && pos.value != selectedIdx.toFloat()) pos.snapTo(selectedIdx.toFloat())
     }
     // Every time the remote is sent up into the bar it starts on the current screen's control, never on the one scrolled to last
     // time (a focus group can hand focus back to the child it last had).
@@ -289,6 +292,9 @@ private fun TopBar(
     }
     fun widthOf(i: Int) = if (look == "text") regions[i] - with(density) { 14.dp.toPx() } + 2 * padPx else basePx + regions[i] * openness(i)
     val heightPx = with(density) { BarHeight.roundToPx() }
+    val searchAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val profileAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val pillAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val slide = with(density) { 10.dp.toPx() }
     val lite = Lite.on
 
@@ -306,7 +312,6 @@ private fun TopBar(
                 nav.focused = it.hasFocus
                 if (!it.hasFocus) {
                     current = null
-                    if (selectedIdx >= 0) scope.launch { pos.snapTo(selectedIdx.toFloat()) }
                     // Only lock the bar again once focus has really left it, not during a move between its items.
                     scope.launch {
                         withFrameNanos { }
@@ -335,19 +340,12 @@ private fun TopBar(
             // One focus group for the whole bar, so moving between its items never counts as leaving it.
             .focusGroup(),
     ) {
-        // Search: a circle at the left that turns white under the remote.
-        Box(Modifier.align(Alignment.CenterStart)) {
-            CircleButton(
-                selected = selectedKey == "search", shadow = !lite, canFocus = canFocus,
-                onClick = { app.openTab(Route.Search) },
-                modifier = Modifier.focusRequester(requester("search")).onFocusChanged { if (it.isFocused) current = "search" }.then(entry("search")),
-            ) { ink, _ -> Icon(Icons.Search, "Search", ink, Modifier.align(Alignment.Center), size = 14.dp) }
-        }
         // The pill.
         Box(Modifier.align(Alignment.Center)) {
             Row(
                 Modifier
                     .graphicsLayer { scaleX = grow.value; scaleY = grow.value }
+                    .onPlaced { pillAt[0] = it }
                     .shadow(if (lite) 0.dp else 10.dp, CircleShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                     .background(Color(0xFF1E1F25), CircleShape)
                     .padding(2.dp)
@@ -356,21 +354,33 @@ private fun TopBar(
                         val n = items.size
                         val a = cursorA.value
                         if (n == 0 || a <= 0.01f) return@drawBehind
-                        // Out of the bar the cursor is simply on the current screen's name, whatever the slide was doing.
-                        val p = (if (nav.focused || selectedIdx < 0) pos.value else selectedIdx.toFloat()).coerceIn(-1.3f, n + 0.3f)
-                        val left: Float
-                        val w: Float
-                        if (p < 0f) {
-                            // Off the left end.
-                            w = widthOf(0)
-                            left = w * p
-                        } else if (p > n - 1) {
-                            // Off the right end.
-                            val last = n - 1
+                        val p = pos.value.coerceIn(-1f, n.toFloat())
+                        var left: Float
+                        var w: Float
+                        var top = 0f
+                        var h = size.height
+                        var alpha = a
+                        // Towards a circle (search at the left, profile at the right): one white shape leaves the end of the pill and
+                        // becomes the circle (under it, so the circle's own look takes over as it arrives).
+                        val circle = if (p < 0f) searchAt[0] else if (p > n - 1) profileAt[0] else null
+                        val pill = pillAt[0]
+                        if (p < 0f || p > n - 1) {
+                            val endIdx = if (p < 0f) 0 else n - 1
                             var x = 0f
-                            for (k in 0 until last) x += widthOf(k)
-                            w = widthOf(last)
-                            left = x + w * (p - last)
+                            for (k in 0 until endIdx) x += widthOf(k)
+                            left = x; w = widthOf(endIdx)
+                            val t = if (p < 0f) -p else p - (n - 1)
+                            if (circle != null && pill != null && circle.isAttached && pill.isAttached) {
+                                val r = pill.localBoundingBoxOf(circle, clipBounds = false)
+                                // (Measured from inside the pill's own scaling, so already in its terms; less its 2 dp frame.)
+                                val pad = 2.dp.toPx()
+                                left += (r.left - pad - left) * t; w += (r.width - w) * t
+                                top += (r.top - pad - top) * t; h += (r.height - h) * t
+                            } else {
+                                left += if (p < 0f) -w * t else w * t
+                            }
+                            // The profile circle is a picture, not white: the cursor fades on the way there.
+                            if (p > n - 1) alpha *= (1f - t)
                         } else {
                             val i = p.toInt()
                             val f = p - i
@@ -380,24 +390,17 @@ private fun TopBar(
                             left = x + widthOf(i) * f
                             w = widthOf(i) + (widthOf(j) - widthOf(i)) * f
                         }
-                        // Cut to the pill's own rounded outline (it has 2dp of padding round this area), so a cursor leaving by either end
-                        // is only ever seen over the pill.
-                        val pad = 2.dp.toPx()
-                        val outline = androidx.compose.ui.graphics.Path().apply {
-                            addRoundRect(androidx.compose.ui.geometry.RoundRect(-pad, -pad, size.width + pad, size.height + pad, CornerRadius((size.height + 2 * pad) / 2)))
-                        }
-                        clipPath(outline) {
-                            drawRoundRect(Color.White.copy(alpha = a), Offset(left, 0f), Size(w, size.height), CornerRadius(size.height / 2))
-                        }
+                        drawRoundRect(Color.White.copy(alpha = alpha), Offset(left, top), Size(w, h), CornerRadius(h / 2))
                     },
             ) {
                 items.forEachIndexed { i, item ->
                     val interaction = remember { MutableInteractionSource() }
                     val active = i == idx
-                    val tint by animateColorAsState(
-                        when { active && nav.focused -> Ink; active -> Color.White; else -> Blush.colors.textSoft },
-                        tween(220), label = "pillInk",
-                    )
+                    // A name is dark exactly where the bright cursor is over it (so it is never white on white, even mid-slide);
+                    // otherwise white for the current screen and soft for the rest.
+                    val base by animateColorAsState(if (!nav.focused && i == selectedIdx) Color.White else Blush.colors.textSoft, tween(220), label = "pillBase")
+                    val under = (1f - kotlin.math.abs(pos.value - i)).coerceIn(0f, 1f) * ((cursorA.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    val tint = lerp(base, Ink, under)
                     Box(
                         Modifier
                             .layout { measurable, _ ->
@@ -435,13 +438,21 @@ private fun TopBar(
                 }
             }
         }
+        // Search: a circle at the left that turns white under the remote.
+        Box(Modifier.align(Alignment.CenterStart)) {
+            CircleButton(
+                selected = selectedKey == "search", shadow = !lite, canFocus = canFocus,
+                onClick = { app.openTab(Route.Search) },
+                modifier = Modifier.onPlaced { searchAt[0] = it }.focusRequester(requester("search")).onFocusChanged { if (it.isFocused) current = "search" }.then(entry("search")),
+            ) { ink, _ -> Icon(Icons.Search, "Search", ink, Modifier.align(Alignment.Center), size = 14.dp) }
+        }
         // Profile: the picture as a circle at the right (no shadow, no border), the same size as Search. Under the remote it
         // grows a little and gets a white ring. OK opens Settings.
         Box(Modifier.align(Alignment.CenterEnd)) {
             CircleButton(
                 selected = selectedKey == "profile", shadow = false, canFocus = canFocus, plain = true,
                 onClick = { app.openTab(Route.Settings) },
-                modifier = Modifier.focusRequester(requester("profile")).onFocusChanged { if (it.isFocused) current = "profile" }.then(entry("profile")),
+                modifier = Modifier.onPlaced { profileAt[0] = it }.focusRequester(requester("profile")).onFocusChanged { if (it.isFocused) current = "profile" }.then(entry("profile")),
             ) { _, focused ->
                 Box(Modifier.fillMaxSize().background(app.accent.color), contentAlignment = Alignment.Center) {
                     Text(user?.name?.take(1)?.uppercase() ?: "?", style = BlushType.caption, color = app.accent.onColor)
