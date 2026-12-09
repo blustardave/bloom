@@ -818,7 +818,7 @@ private fun PagedGrid(
     idleEmpty: IdleEmpty?,
     /** Set for lists that must not be fetched twice (a shuffled order): what was loaded is kept under this name for the way back. */
     keep: String? = null,
-    /** A library's poster grid: some highly rated titles you haven't seen are shown wide, two places across (see [layoutGrid]). */
+    /** A library's poster grid: some highly rated titles you haven't seen are shown wide, three places across (see [layoutGrid]). */
     featureWide: Boolean = false,
 ) {
     val columns = if (wide) WideColumns else PosterColumns
@@ -867,7 +867,7 @@ private fun PagedGrid(
             },
         ) { item, w, pictureHeight ->
             if (wide) WideTile(app, item, w)
-            else if (pictureHeight != null) FeatureTile(app, item, w, pictureHeight)
+            else if (pictureHeight != null) FeatureTile(app, item, w)
             else PosterTile(app, item, w, caption = true)
         }
     }
@@ -930,12 +930,12 @@ private fun WideTile(app: AppState, item: BaseItemDto, width: Dp) {
 }
 
 /**
- * A title shown wide in a poster grid: its whole thumbnail (or backdrop) at 16:9 across two places, nothing cut off, and in the
- * height left beside the posters, the name, year and score and the start of its story.
+ * A title shown wide in a poster grid: its whole thumbnail (or backdrop) at 16:9, exactly as tall as the posters beside it so nothing
+ * is cut off, with the same name-and-year caption under it as they have (plus its score).
  */
 @Composable
-private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeight: Dp) {
-    Column(Modifier.width(width).height(pictureHeight + 34.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp) {
+    Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         LiteTile(width = width, aspect = 16f / 9f, onClick = { app.go(Route.Details(item.id, preview = item)) }) {
             // The thumbnail, else the backdrop; if a picture fails to load the next one is tried, so the tile is never left blank.
             val urls = remember(item.id) {
@@ -953,14 +953,10 @@ private fun FeatureTile(app: AppState, item: BaseItemDto, width: Dp, pictureHeig
             }
             ProgressLine(item.progress())
         }
-        Column(Modifier.weight(1f).padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.displayTitle(), style = BlushType.caption.copy(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.W600), color = Blush.colors.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             val line = listOfNotNull(item.productionYear?.toString(), item.communityRating?.let { "\u2605 " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString("  ·  ")
             if (line.isNotEmpty()) Text(line, style = BlushType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp), color = Blush.colors.textMuted)
-            item.overview?.let {
-                Text(it, style = BlushType.caption.copy(fontSize = 9.sp, lineHeight = 12.sp), color = Blush.colors.textMuted,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp).weight(1f, fill = false))
-            }
         }
     }
 }
@@ -971,9 +967,12 @@ private const val FeatureRating = 7.5f
 /** A wide title may follow one in the row just above only if it scores at least this. */
 private const val FeatureBackToBack = 8.2f
 
+/** How many poster places a wide title takes in a library grid. */
+private const val FeatureSpan = 3
+
 /**
- * Where each title sits when some take two places ([feature]). Filled row by row in list order: a title that qualifies is made wide
- * if there are two places left in its row, its row has no other wide one, and the last row with one is at least two rows up (or
+ * Where each title sits when some take three places ([feature]). Filled row by row in list order: a title that qualifies is made wide
+ * (it takes three places: a 16:9 picture as tall as a poster is about 2.7 posters across) if there are three places left in its row, its row has no other wide one, and the last row with one is at least two rows up (or
  * the row just above, when this title scores [FeatureBackToBack] or more), so roughly every other row has one. Worked out again as more titles arrive; earlier rows never change.
  */
 private class GridLayout(val rowStart: IntArray, val wide: BooleanArray, val slot: IntArray) {
@@ -993,11 +992,11 @@ private fun layoutGrid(list: List<BaseItemDto>, columns: Int, feature: ((BaseIte
         val r = starts.size - 1
         // About every other row; two rows running only when the second one's title is very highly rated.
         val gapOk = r - lastWideRow >= 2 || (r - lastWideRow == 1 && (list[i].communityRating ?: 0f) >= FeatureBackToBack)
-        val w = feature != null && r != lastWideRow && gapOk && used <= columns - 2 && feature(list[i])
+        val w = feature != null && r != lastWideRow && gapOk && used <= columns - FeatureSpan && feature(list[i])
         if (w) lastWideRow = r
         wide[i] = w
         slot[i] = used
-        used += if (w) 2 else 1
+        used += if (w) FeatureSpan else 1
     }
     return GridLayout(starts.toIntArray(), wide, slot)
 }
@@ -1118,7 +1117,7 @@ private fun WindowGrid(
             if (lo > 0) Box(Modifier.tallSpace(stride * lo - rowGap))
             for (r in lo..hi) {
                 androidx.compose.runtime.key(r) {
-                    GridRow(r, list, layout, rowHeight, gap, tileWidth, tileWidth / aspect, handles, entry, toolbar, memory, reveal, cell)
+                    GridRow(r, list, layout, columns, rowHeight, gap, tileWidth, tileWidth / aspect, handles, entry, toolbar, memory, reveal, cell)
                 }
             }
             if (hi < rows - 1) Box(Modifier.tallSpace(stride * (rows - 1 - hi) - rowGap))
@@ -1143,6 +1142,7 @@ private fun GridRow(
     r: Int,
     list: List<BaseItemDto>,
     layout: GridLayout,
+    columns: Int,
     rowHeight: Dp,
     gap: Dp,
     tileWidth: Dp,
@@ -1154,8 +1154,19 @@ private fun GridRow(
     reveal: (Int) -> Unit,
     cell: @Composable (BaseItemDto, Dp, Dp?) -> Unit,
 ) {
-    Row(Modifier.height(rowHeight), horizontalArrangement = Arrangement.spacedBy(gap)) {
-        for (i in layout.rowStart[r] until layout.end(r, list.size).coerceAtMost(list.size)) {
+    val start = layout.rowStart[r]
+    val end = layout.end(r, list.size).coerceAtMost(list.size)
+    // A wide title's picture is 16:9 at the posters' height, a little narrower than the three places it takes; a full row with one
+    // spreads that spare room evenly between its titles so the row still ends where the others do.
+    val featureWidth = pictureHeight * 16f / 9f
+    val hasWide = (start until end).any { layout.wide[it] }
+    val full = end - start + (if (hasWide) FeatureSpan - 1 else 0) >= columns
+    val rowGap = if (hasWide && full && end - start > 1) {
+        val total = tileWidth * columns + gap * (columns - 1)
+        (total - featureWidth - tileWidth * (end - start - 1)) / (end - start - 1)
+    } else gap
+    Row(Modifier.height(rowHeight), horizontalArrangement = Arrangement.spacedBy(rowGap)) {
+        for (i in start until end) {
             val item = list.getOrNull(i) ?: break
             val c = layout.slot[i]
             val wide = layout.wide[i]
@@ -1171,14 +1182,14 @@ private fun GridRow(
                         // pass over a row that is part way off the top and land on the toolbar).
                         .onPreviewKeyEvent { e ->
                             if (r > 0 && e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
-                                // The title above this one's first place (a wide one above covers two).
+                                // The title above this one's first place (a wide one above covers three).
                                 val j = (layout.rowStart[r - 1] until layout.rowStart[r]).lastOrNull { layout.slot[it] <= c } ?: layout.rowStart[r - 1]
                                 val above = list.getOrNull(j)?.id?.let { handles[it] }
                                 above != null && runCatching { above.requestFocus() }.getOrDefault(false)
                             } else false
                         }
                         .onFocusChanged { if (it.hasFocus) { memory.focusedId = item.id; memory.focusedPos = i; reveal(r) } },
-                ) { if (wide) cell(item, tileWidth * 2 + gap, pictureHeight) else cell(item, tileWidth, null) }
+                ) { if (wide) cell(item, featureWidth, pictureHeight) else cell(item, tileWidth, null) }
             }
         }
     }
