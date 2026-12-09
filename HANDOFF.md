@@ -82,6 +82,14 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.188-local): blank wide picture on a poster tile
+- The owner saw a poster tile open wide with no picture (plain tint) for 2 s+, with nothing in the log. Pictures were fetched
+  4 at a time (`fetcherCoroutineContext`), and OkHttp's own limit is 5 per server, while Home asks for dozens at once, so the
+  tile the remote had just reached could queue behind posters further along. Now 10 and 10 (`BlushApplication`); decoding
+  stays at 2. Measured: no change in frame times on the stick.
+- Any picture that takes over a second (not from memory) now logs `Slow picture (Kind): N ms, of which M ms waiting its turn;
+  came from network|disk` (`Perf.imageEvents`), so the next blank tile can be told apart: queue vs a slow server.
+
 ### Next CI build (tested as 0.3.187-local): Home sluggish for the first minute after starting
 - Traced a fresh start (atrace from `am start` through the profile pick and Home moves). Home's first appearance ran ~20
   frames at ~28 ms in a row, the main thread waiting on the graphics chip each time; another frame stalled 320 ms allocating

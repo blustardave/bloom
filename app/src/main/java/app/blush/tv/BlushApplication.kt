@@ -61,10 +61,19 @@ class BlushApplication : Application(), SingletonImageLoader.Factory {
             .diskCache { DiskCache.Builder().directory(context.cacheDir.resolve("images")).maxSizeBytes(250L * 1024 * 1024).build() }
             .crossfade(true)
             // A new row asks for a dozen pictures at once. Decoding them all together starves the stick's four cores and drops
-            // frames just as the tiles arrive, so only two are decoded at a time (and four fetched).
+            // frames just as the tiles arrive, so only two are decoded at a time. Fetching is mostly waiting on the server (which
+            // may be resizing the picture first), so more go at once: with only four, the picture for the tile the remote had just
+            // reached could sit queued behind posters further along for seconds, leaving the tile blank.
             .decoderCoroutineContext(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2))
-            .fetcherCoroutineContext(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(4))
+            .fetcherCoroutineContext(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(10))
             .eventListenerFactory { _ -> app.blush.tv.ui.Perf.imageEvents }
+            // The networking library's own limit is 5 downloads at a time from one server (all of Bloom's pictures come from
+            // one), which would cap the fetching above; raised to match it.
+            .components {
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
+                    okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 10 }).build()
+                }))
+            }
             // Posters and backdrops have no transparency, so they can use the 16-bit format: half the memory and
             // half the work for the Fire Stick's graphics chip each time they're drawn (logos keep full colour+alpha).
             .allowRgb565(true)

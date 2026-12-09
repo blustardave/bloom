@@ -64,22 +64,42 @@ object Perf {
     private val imageKind = Regex("/Images/(\\w+)")
     val imageEvents = object : EventListener() {
         private val started = ConcurrentHashMap<ImageRequest, Long>()
-        override fun onStart(request: ImageRequest) { if (enabled) started[request] = System.nanoTime() }
+        // For the slow-picture note (always on): when each picture was asked for, and when its download actually began.
+        private val asked = ConcurrentHashMap<ImageRequest, Long>()
+        private val fetching = ConcurrentHashMap<ImageRequest, Long>()
+        override fun onStart(request: ImageRequest) {
+            asked[request] = System.nanoTime()
+            if (enabled) started[request] = System.nanoTime()
+        }
+        override fun fetchStart(request: ImageRequest, fetcher: coil3.fetch.Fetcher, options: coil3.request.Options) { fetching[request] = System.nanoTime() }
+        private fun forget(request: ImageRequest) { asked.remove(request); fetching.remove(request) }
         override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+            val a = asked.remove(request); val f = fetching.remove(request)
+            // A picture that took over a second to appear goes in the log (not Recent errors: it did arrive), split into time
+            // spent queued behind other pictures and time spent getting it, so a blank tile can be explained afterwards.
+            if (a != null && result.dataSource != coil3.decode.DataSource.MEMORY_CACHE) {
+                val now = System.nanoTime()
+                val totalMs = (now - a) / 1_000_000
+                if (totalMs > 1000) {
+                    val queuedMs = ((f ?: now) - a) / 1_000_000
+                    val kind = imageKind.find(request.data.toString())?.groupValues?.get(1) ?: "other"
+                    app.blush.tv.CrashLog.log(android.util.Log.INFO, "Slow picture ($kind): ${totalMs} ms, of which ${queuedMs} ms waiting its turn; came from ${result.dataSource.name.lowercase()}")
+                }
+            }
             val t = started.remove(request) ?: return
             imagesLoaded.incrementAndGet()
             if (result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) imagesFromMemory.incrementAndGet()
             else imageNanos.addAndGet(System.nanoTime() - t)
         }
         override fun onError(request: ImageRequest, result: ErrorResult) {
-            started.remove(request)
+            started.remove(request); forget(request)
             // A picture that didn't load goes in Settings → Recent errors, under what kind of picture it was (Primary is the
             // poster, Backdrop the background, Logo, Thumb), so a run of failures shows up as one line with a count.
             val url = request.data.toString()
             val kind = imageKind.find(url)?.groupValues?.get(1) ?: "other"
             app.blush.tv.data.ErrorLog.record("Image ($kind)", result.throwable)
         }
-        override fun onCancel(request: ImageRequest) { started.remove(request) }
+        override fun onCancel(request: ImageRequest) { started.remove(request); forget(request) }
     }
 }
 
