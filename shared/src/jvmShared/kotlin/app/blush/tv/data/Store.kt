@@ -93,10 +93,15 @@ class Store(private val prefs: Prefs) {
         get() = prefs.getString("accent", null)
         set(value) = prefs.edit().putString("accent", value).apply()
 
-    /** Ask Jellyfin to skip intros automatically instead of showing a button. */
+    /** Jump straight past an episode's intro (once per episode), instead of offering a Skip intro button. */
     var autoSkipIntro: Boolean
         get() = prefs.getBoolean("autoSkipIntro", false)
         set(value) = prefs.edit().putBoolean("autoSkipIntro", value).apply()
+
+    /** Switch the TV to the refresh rate that suits each video (24 Hz for most films), for smoother pans. */
+    var matchFrameRate: Boolean
+        get() = prefs.getBoolean("matchFrameRate", false)
+        set(value) = prefs.edit().putBoolean("matchFrameRate", value).apply()
 
     /** Send surround sound to the TV/soundbar untouched. Volume and speed then can't be changed in the app. */
     var passthroughAudio: Boolean

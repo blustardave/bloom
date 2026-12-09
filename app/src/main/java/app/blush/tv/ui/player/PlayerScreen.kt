@@ -1,5 +1,6 @@
 package app.blush.tv.ui.player
 
+import app.blush.tv.data.ErrorLog
 import app.blush.tv.ui.components.focusWhenReady
 import androidx.compose.ui.draw.drawWithContent
 import app.blush.tv.data.logged
@@ -256,6 +257,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
     var tracksApplied by remember { mutableStateOf(false) }
     var startReported by remember { mutableStateOf(false) }
     var triedTranscode by remember { mutableStateOf(false) }
+    var introAutoSkipped by remember { mutableStateOf(false) }
     // What's actually happening under the hood, shown in the corner with the controls so problems can be diagnosed.
     var videoDecoder by remember { mutableStateOf<String?>(null) }
     var audioDecoder by remember { mutableStateOf<String?>(null) }
@@ -325,6 +327,13 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 return
             }
         source = prepared
+        // Frame-rate matching: ask the TV for the refresh rate that suits this video before it starts (the TV's picture goes
+        // blank for a moment while it changes, so it's done now, during the loading spinner, rather than mid-picture).
+        if (repo.store.matchFrameRate) context.findActivity()?.let { activity ->
+            prepared.mediaSource.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                ?.let { it.realFrameRate ?: it.averageFrameRate }
+                ?.let { DisplayRate.request(activity, it) }
+        }
         audioIndex = prepared.audioIndex
         subtitleIndex = prepared.subtitleIndex
         tracksApplied = false
@@ -381,9 +390,13 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
         app.stack[idx] = Route.Player(next)
     }
 
+    // Leaving the player puts the TV back on its usual refresh rate.
+    DisposableEffect(Unit) { onDispose { context.findActivity()?.let { DisplayRate.reset(it) } } }
+
     // Start (or restart when the route changes to the next episode).
     LaunchedEffect(route) {
         item = route.item
+        introAutoSkipped = false
         startReported = false
         triedTranscode = false
         segments = emptyList()
@@ -458,7 +471,13 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 // from the same spot a few times before giving up (rather than asking the server to convert it).
                 val connectionProblem = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                if (connectionProblem && networkRetries < 3) {
+                // The server answering with an error of its own (5xx: busy, restarting, its converter fell over) says nothing about
+                // this device either. It used to be treated as "can't play this here", the same server was then asked to convert the
+                // video (which failed too) and the message (B20) blamed the device: the owner saw that on a series that played fine
+                // before and after, at a time the log shows the server timing out and answering 503.
+                val status = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val serverProblem = e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (status == null || status >= 500)
+                if ((connectionProblem || serverProblem) && networkRetries < 3) {
                     networkRetries++
                     buffering = true
                     scope.launch {
@@ -469,13 +488,19 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 }
                 val s = source
                 // If this device couldn't decode the file as it is, ask the server to convert it and carry on from the same spot.
-                if (s != null && s.method != PlayMethod.TRANSCODE && !triedTranscode) {
+                if (s != null && s.method != PlayMethod.TRANSCODE && !triedTranscode && !connectionProblem && !serverProblem) {
                     triedTranscode = true
                     val at = player.currentPosition
                     scope.launch { load(item, at, audioIndex, subtitleIndex, forceTranscode = true) }
                 } else {
-                    error = if (connectionProblem) "Lost the connection to your server.\n\nCode B21 · ${e.errorCodeName}\n${s?.let { describeSource(it) }.orEmpty()}"
-                    else "This video couldn't be played on this device.\n\nCode B20 · ${e.errorCodeName} (${e.errorCode})\n${s?.let { describeSource(it) }.orEmpty()}"
+                    val code = when { connectionProblem -> "B21"; serverProblem -> "B22"; else -> "B20" }
+                    error = when (code) {
+                        "B21" -> "Lost the connection to your server.\nCheck it's on, then press OK to try again."
+                        "B22" -> "Your server ran into a problem with this video${status?.let { " (it answered $it)" }.orEmpty()}.\nIt's usually busy or restarting: press OK to try again in a moment."
+                        else -> "This video couldn't be played on this device, even converted by the server."
+                    } + "\n\nCode $code · ${e.errorCodeName} (${e.errorCode})\n${s?.let { describeSource(it) }.orEmpty()}"
+                    // Kept in Settings → Recent errors, so a failure can be looked into afterwards.
+                    ErrorLog.record("Player $code", e)
                 }
             }
         }
@@ -642,6 +667,12 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
     // The intro starts: Skip intro appears selected, and goes after 8 seconds (the white line round it runs out meanwhile).
     LaunchedEffect(introActive) {
         if (!introActive) { introPrompt = false; return@LaunchedEffect }
+        // Skip intros automatically (Settings → Playback): once per episode, so going back into the intro on purpose stays put.
+        if (repo.store.autoSkipIntro && !introAutoSkipped) {
+            introAutoSkipped = true
+            segments.firstOrNull { it.type == MediaSegmentType.INTRO }?.let { player.seekTo(it.endTicks / TICKS_PER_MS) }
+            return@LaunchedEffect
+        }
         promptQuickExit = false
         introTimer.snapTo(1f)
         introPrompt = true
@@ -812,6 +843,16 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 false
             }
             .onKeyEvent { event ->
+                // On the error message, OK tries again from the same spot.
+                if (error != null) {
+                    if (event.type == KeyEventType.KeyUp && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                        val at = player.currentPosition
+                        triedTranscode = false
+                        error = null
+                        scope.launch { load(item, at, audioIndex, subtitleIndex) }
+                    }
+                    return@onKeyEvent event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                }
                 // Only reached when nothing on screen handled the key, i.e. the controls are hidden.
                 if (event.type != KeyEventType.KeyDown || controlsVisible) return@onKeyEvent false
                 when (event.key) {
@@ -968,7 +1009,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 val center = androidx.compose.ui.text.style.TextAlign.Center
                 Text("Something went wrong", style = BlushType.headline, textAlign = center)
                 Text(error!!, style = BlushType.body, color = Blush.colors.textMuted, textAlign = center, modifier = Modifier.widthIn(max = 620.dp))
-                Text("Press back to return.", style = BlushType.body, color = Blush.colors.textDim, textAlign = center)
+                Text("OK to try again · Back to return", style = BlushType.body, color = Blush.colors.textDim, textAlign = center)
             }
         }
 
@@ -1984,3 +2025,39 @@ private fun SettingsPanel(
 private fun languageName(code: String): String =
     runCatching { java.util.Locale.forLanguageTag(code).displayLanguage.takeIf { it.isNotBlank() && it != code } }.getOrNull()
         ?: code.uppercase()
+
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) { if (c is android.app.Activity) return c; c = c.baseContext }
+    return null
+}
+
+/**
+ * Frame-rate matching: picks the TV's display mode with the same resolution whose refresh rate is a whole multiple of the video's.
+ * Fire OS only lists the film rates (23.976, 24, 25 Hz) to apps while its own Match Original Frame Rate setting is on; without it
+ * only 30/50/60 Hz are offered, so 25 fps video still matches (50 Hz) but films don't.
+ */
+private object DisplayRate {
+    fun request(activity: android.app.Activity, fps: Float) {
+        if (fps <= 1f) return
+        val display = activity.window.decorView.display ?: return
+        val active = display.mode
+        fun multiple(rate: Float): Int? = (1..3).firstOrNull { k -> kotlin.math.abs(rate - fps * k) < 0.012f * k }
+        // Same resolution only (changing that would rescale the whole app); the lowest matching multiple wins (24 Hz over 48).
+        val best = display.supportedModes
+            .filter { it.physicalWidth == active.physicalWidth && it.physicalHeight == active.physicalHeight }
+            .mapNotNull { m -> multiple(m.refreshRate)?.let { k -> m to k } }
+            .minByOrNull { (m, k) -> k * 1000 + kotlin.math.abs(m.refreshRate - fps * k) }
+            ?.first ?: return
+        set(activity, if (best.modeId == active.modeId) 0 else best.modeId)
+    }
+
+    fun reset(activity: android.app.Activity) = set(activity, 0)
+
+    private fun set(activity: android.app.Activity, modeId: Int) {
+        val w = activity.window
+        if (w.attributes.preferredDisplayModeId == modeId) return
+        w.attributes = w.attributes.apply { preferredDisplayModeId = modeId }
+    }
+}

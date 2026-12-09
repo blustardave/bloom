@@ -771,6 +771,8 @@ private fun PlaybackPane(app: AppState) {
     var bitrate by remember { mutableStateOf(store.maxBitrate) }
     var passthrough by remember { mutableStateOf(store.passthroughAudio) }
     var autoNext by remember { mutableStateOf(store.autoNextEpisode) }
+    var autoSkip by remember { mutableStateOf(store.autoSkipIntro) }
+    var matchRate by remember { mutableStateOf(store.matchFrameRate) }
     var audioLang by remember { mutableStateOf(store.defaultAudioLang) }
     var subLang by remember { mutableStateOf(store.defaultSubtitleLang) }
     val subOptions = listOf("auto" to "Automatic", "off" to "Off") + Languages.all.map { it.code to it.name }
@@ -804,6 +806,12 @@ private fun PlaybackPane(app: AppState) {
         }
         card("behaviour", "While watching") {
             ToggleRow("Play the next episode automatically", autoNext, detail = "Off: the player closes when an episode ends", onToggle = { autoNext = !autoNext; store.autoNextEpisode = autoNext })
+            ToggleRow("Skip intros automatically", autoSkip, detail = "Off: a Skip intro button shows instead. Only for episodes your server has marked intros on", onToggle = { autoSkip = !autoSkip; store.autoSkipIntro = autoSkip })
+            // Fire OS only offers apps the film rates while its own setting is on (see DisplayRate in the player).
+            val view = androidx.compose.ui.platform.LocalView.current
+            val filmRates = remember { view.display?.supportedModes?.any { kotlin.math.abs(it.refreshRate - 24f) < 0.1f || kotlin.math.abs(it.refreshRate - 23.976f) < 0.01f } == true }
+            ToggleRow("Match the TV to each video's frame rate", matchRate, detail = if (filmRates) "Smoother pans in films (24 Hz). The screen goes dark for a second as each video starts"
+                else "Smoother pans in films. Also turn on Match Original Frame Rate in the Fire TV's own settings (Display & Sounds → Display), or only 25 fps video will switch", onToggle = { matchRate = !matchRate; store.matchFrameRate = matchRate })
         }
     }
 }
