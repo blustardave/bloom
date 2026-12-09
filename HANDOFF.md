@@ -82,6 +82,27 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.196-local): nav pill, player errors and options (item c, general performance)
+- Nav pill (`ui/SideRail.kt` TopBar): the "odd jump" after Back was the cursor snapping to the current page's name at full
+  brightness the moment focus left the bar (and the white label hiding in it for a frame). Now nothing snaps on leaving: the
+  cursor slides home while it dims. Moving to Search/Profile, the cursor no longer runs off the pill's edge and gets clipped:
+  one white shape leaves the pill and becomes the circle (it targets the circle's measured bounds; fades on the way to the
+  profile picture). Names are coloured by how much of the bright cursor is over them, so never white on white mid-slide.
+- Code B20 ("couldn't be played on this device") was also shown for **server** errors: a 5xx from the stream (server busy,
+  restarting, converter crashed) went through the "convert it" path, failed again and blamed the device. The owner's case
+  matched a log of server timeouts/503s that day. Now: 5xx is retried from the same spot like a dropped connection, then
+  shown as **B22** (server problem); B20 only when the device really can't decode even the converted stream. Every final
+  player error goes to Recent errors; **OK on the error retries** from the same spot.
+- Settings → Playback, "While watching": **Skip intros automatically** (the setting existed in `Store` but was never used;
+  once per episode, so going back into the intro stays put) and **Match the TV to each video's frame rate** (off by default;
+  `DisplayRate` in PlayerScreen sets `preferredDisplayModeId` at the same resolution before the video starts, resets on
+  leaving). Fire OS only lists 23.976/24/25 Hz to apps while its own *Match Original Frame Rate* setting is on; without it
+  only 25 fps video switches (to 50 Hz). The toggle's note says so when the film rates aren't offered.
+- Performance sweep: Home Left/Right ~25 ms first frame, Up/Down ~34 ms; Watchlist grid 30–45 ms with ~5 ms of Bloom's
+  own work per press (the rest is the GPU drawing a screen of posters). Bloom already draws at 1920×1080 (the stick
+  scales to 4K) and is fully pre-compiled (`speed`); pictures are requested at display size. Nothing foundational left
+  that would pay off clearly; the remaining cost is GPU fill on the PowerVR.
+
 ### Next CI build (tested as 0.3.192-local): Settings menu and genre rows (item a, continued)
 - Measured: Episodes tab ~24 ms/press, no slow frames (season switch busy ~1 s while episodes arrive; left). Settings: each
   step down the left menu 45-120 ms (every pane passed was built, ~100 ms each); now the pane follows 140 ms after the remote
