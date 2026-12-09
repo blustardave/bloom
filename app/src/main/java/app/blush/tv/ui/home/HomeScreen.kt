@@ -125,6 +125,17 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemSortBy
 import java.time.Year
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.focus.focusProperties
+import app.blush.tv.ui.components.RoundIconButton
+import app.blush.tv.ui.components.PrimaryButton
+import androidx.compose.foundation.layout.fillMaxHeight
+import app.blush.tv.ui.metaLine
+import app.blush.tv.ui.scoreText
+import app.blush.tv.ui.components.LogoImage
+import androidx.compose.foundation.layout.aspectRatio
 
 private val PosterWidth = 116.dp
 private val CardWidth = 186.dp
@@ -289,6 +300,9 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
     var lastKey: Key? = null
     /** Set when a tile is opened: the tile keeps its size while the page behind the fade is on its way out. */
     var leaving = false
+    /** "Surprise me"'s current pick (kept while Home is, so Back from its page finds it still there) and the titles it rolls through. */
+    var surprisePick by mutableStateOf<BaseItemDto?>(null)
+    var surpriseBatch by mutableStateOf<List<BaseItemDto>>(emptyList())
     /** The thumbnail address of the tile that last lost the remote along a row, so the next one can fade up over it. */
     var prevThumb: String? = null
     /** Rows that have already faded in once (so only the first screenful fades at launch, never again). */
@@ -674,7 +688,9 @@ class HomeModel(private val repo: Repo, private val categories: MutableMap<Strin
         val row = rows.getOrNull(index) ?: return@coroutineScope
         fun spec(distance: Float) =
             if (held) tween<Float>((kotlin.math.abs(distance) / pxPerMs).toInt().coerceIn(40, 300), easing = androidx.compose.animation.core.LinearEasing)
-            else glideSpec(150)
+            // A tap glides in 150 ms over one row; a longer way (the banner to Continue watching is about a row and a half)
+            // takes a little longer, so it reads as a slide rather than a jump.
+            else glideSpec((150 * kotlin.math.sqrt((kotlin.math.abs(distance) / (pxPerMs / 2f) / 210f).coerceIn(1f, 2.4f))).toInt())
         var key = leftTileKey(row)
         var early: kotlinx.coroutines.Job? = null
         if (key == null) {
@@ -1332,115 +1348,226 @@ fun HomeScreen(app: AppState, model: HomeModel) {
     }
 }
 
-/** A quiet button under the last row that opens a title picked at random, with a small button beside it for what it picks from. */
+/**
+ * The end of Home: "Can't decide?". A panel that fills the space under the last row, with a fan of posters that fit the options.
+ * OK rolls: the middle poster spins through them like a reel, slowing down, and lands on the pick, which then fills the panel
+ * (its picture, name, details and story) with Play, its page, another roll, and the options. All without leaving Home.
+ */
 @Composable
 private fun SurpriseMe(app: AppState, model: HomeModel, onUp: () -> Unit, modifier: Modifier = Modifier) {
+    val repo = app.repo
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var nothing by remember { mutableStateOf(false) }
-    var options by remember { mutableStateOf(app.repo.store.surpriseOptions) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var options by remember { mutableStateOf(repo.store.surpriseOptions) }
     var editing by remember { mutableStateOf(false) }
-    var onOptions by remember { mutableStateOf(false) }
-    val main = remember { androidx.compose.ui.focus.FocusRequester() }
-    val tune = remember { androidx.compose.ui.focus.FocusRequester() }
+    var rolling by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    // The poster in the middle of the fan while the reel spins.
+    var reel by remember { mutableStateOf<BaseItemDto?>(null) }
+    val bump = remember { androidx.compose.animation.core.Animatable(1f) }
     val roll = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.foundation.layout.Row(
-        modifier.padding(start = ContentStart, top = 6.dp).onPreviewKeyEvent { e ->
+    val pick = model.surprisePick
+    val batch = model.surpriseBatch
+    val nothing = !loading && batch.isEmpty() && pick == null
+
+    suspend fun refill(avoid: BaseItemDto? = null) {
+        loading = true
+        val list = logged("HomeScreen.SurpriseMe") { repo.surpriseBatch(options, 12) }.getOrDefault(emptyList()).filter { it.id != avoid?.id }
+        if (list.isNotEmpty() || model.surpriseBatch.isEmpty()) model.surpriseBatch = list
+        loading = false
+        // The posters are fetched now, so the reel never shows an empty card.
+        val loader = coil3.SingletonImageLoader.get(context)
+        list.forEach { item -> repo.posterUrl(item)?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) } }
+    }
+    LaunchedEffect(options) { if (model.surpriseBatch.isEmpty() || options != app.repo.store.surpriseOptions) refill() }
+
+    fun rollNow() {
+        if (rolling) return
+        scope.launch {
+            rolling = true
+            if (model.surpriseBatch.isEmpty()) refill()
+            val list = model.surpriseBatch.filter { it.id != model.surprisePick?.id }
+            if (list.isEmpty()) { rolling = false; return@launch }
+            val chosen = list.random()
+            reel = null
+            launch { roll.snapTo(0f); roll.animateTo(1f, tween(1200, easing = FastOutSlowInEasing)) }
+            // The reel: quick at first, slowing to a stop on the pick.
+            val steps = 12
+            for (i in 0 until steps) {
+                reel = if (i == steps - 1) chosen else list[(i * 7 + 3) % list.size].takeIf { it.id != reel?.id } ?: list[(i + 1) % list.size]
+                launch { bump.snapTo(0.93f); bump.animateTo(1f, tween(90)) }
+                delay(35L + (i * i * 1.6f).toLong())
+            }
+            delay(180)
+            model.surprisePick = chosen
+            // (The reel keeps showing the pick while the panel fades over to it.)
+            rolling = false
+            // A fresh handful for next time, in the background.
+            launch { refill(avoid = chosen) }
+        }
+    }
+
+    fun play(item: BaseItemDto) {
+        model.leaving = true
+        if (item.type == BaseItemKind.SERIES) scope.launch {
+            val episode = logged("HomeScreen.SurpriseMe") { repo.nextEpisodeFor(item.id) }.getOrNull()
+            app.go(Route.Details(item.id, preview = item))
+            if (episode != null) app.go(Route.Player(episode))
+        } else {
+            app.go(Route.Details(item.id, preview = item))
+            app.go(Route.Player(item))
+        }
+    }
+
+    Box(
+        modifier.padding(start = ContentStart, end = ContentStart, top = 6.dp).onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (e.key) {
                 Key.DirectionUp -> { onUp(); true }
-                // Nothing lies below or past the options button; without this the search would jump to the banner at the top.
+                // Nothing lies below; without this the search would jump to the banner at the top.
                 Key.DirectionDown -> true
-                Key.DirectionRight -> { if (!onOptions) runCatching { tune.requestFocus() }; true }
-                Key.DirectionLeft -> if (onOptions) { runCatching { main.requestFocus() }; true } else false
                 else -> false
             }
         },
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
     ) {
-        FocusSurface(
-            onClick = {
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        // The dice tumbles while the pick is fetched; the page opens once both are done.
-                        val tumble = launch { roll.snapTo(0f); roll.animateTo(1f, androidx.compose.animation.core.tween(800, easing = FastOutSlowInEasing)) }
-                        val pick = logged("HomeScreen.SurpriseMe") { app.repo.surprise(options) }.getOrNull()
-                        tumble.join()
-                        busy = false
-                        if (pick != null) {
-                            // Back from the title lands here again, not on the row above.
-                            model.leaving = true
-                            app.go(Route.Details(pick.id, preview = pick))
-                        } else {
-                            // Says so, rather than doing nothing: the server didn't answer, or nothing matches the options.
-                            nothing = true
-                            delay(3_000)
-                            nothing = false
+        val panel = androidx.compose.ui.graphics.Color(0xFF17181E)
+        Box(
+            Modifier.fillMaxWidth().height(SurpriseHeight)
+                .clip(RoundedCornerShape(18.dp))
+                .background(panel),
+        ) {
+            val showing = if (rolling) null else pick
+            androidx.compose.animation.Crossfade(targetState = showing, animationSpec = tween(420), label = "surprise") { result ->
+                if (result == null) {
+                    // A soft glow of the app's colour from the right, behind the fan.
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.35f to androidx.compose.ui.graphics.Color.Transparent, 1f to Blush.colors.accent.color.copy(alpha = 0.10f))))
+                    PosterFan(repo, batch, reel, rolling, bump.value, Modifier.align(Alignment.CenterEnd).padding(end = 44.dp))
+                    Column(Modifier.align(Alignment.CenterStart).padding(start = 32.dp).width(330.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            Icons.Dice, null, Blush.colors.accent.color,
+                            Modifier.graphicsLayer {
+                                val t = roll.value
+                                rotationZ = 720f * t
+                                val pop = 1f + 0.35f * kotlin.math.sin(Math.PI.toFloat() * t)
+                                scaleX = pop; scaleY = pop
+                            },
+                            size = 26.dp,
+                        )
+                        Text(if (rolling || pick != null) "Picking something…" else "Can't decide?", style = BlushType.display.copy(fontSize = 26.sp, lineHeight = 30.sp))
+                        Text(
+                            if (nothing) "Nothing on your server fits these options. Try changing them." else "Let Bloom choose. ${options.describe()}.",
+                            style = BlushType.body, color = Blush.colors.textMuted, maxLines = 3,
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PrimaryButton(
+                                if (nothing) "Change options" else "Surprise me",
+                                if (nothing) Icons.Filter else Icons.Dice,
+                                onClick = { if (nothing) editing = true else rollNow() },
+                                modifier = Modifier.widthIn(min = 124.dp)
+                                    .focusProperties { left = androidx.compose.ui.focus.FocusRequester.Cancel }
+                                    .onFocusChanged { if (it.hasFocus) { model.focus.remember("surprise"); model.heroFocused = false } }
+                                    .restorableFocus(model.focus, "surprise"),
+                            )
+                            RoundIconButton(
+                                Icons.Filter, "Surprise me options", onClick = { editing = true },
+                                modifier = Modifier.focusProperties { right = androidx.compose.ui.focus.FocusRequester.Cancel }
+                                    .onFocusChanged { if (it.hasFocus) model.heroFocused = false }
+                                    .restorableFocus(model.focus, "surprise-options"),
+                            )
                         }
                     }
-                }
-            },
-            onFocused = { onOptions = false; model.focus.remember("surprise"); model.heroFocused = false },
-            modifier = Modifier.focusRequester(main).widthIn(min = 300.dp).height(56.dp).restorableFocus(model.focus, "surprise"),
-            shape = RoundedCornerShape(12.dp),
-            focusedScale = 1.04f,
-            ringWidth = 0.dp,
-            background = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
-            focusedBackground = androidx.compose.ui.graphics.Color(0xFFF5F5F7),
-        ) { focused ->
-            val ink = if (focused) androidx.compose.ui.graphics.Color(0xFF14151B) else Blush.colors.text
-            val quiet = if (focused) androidx.compose.ui.graphics.Color(0xFF14151B).copy(alpha = 0.62f) else Blush.colors.textMuted
-            androidx.compose.foundation.layout.Row(
-                Modifier.align(Alignment.CenterStart).padding(start = 20.dp, end = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(
-                    Icons.Dice, null, if (focused) ink else Blush.colors.accent.color,
-                    Modifier.graphicsLayer {
-                        val t = roll.value
-                        rotationZ = 720f * t
-                        val pop = 1f + 0.45f * kotlin.math.sin(Math.PI.toFloat() * t)
-                        scaleX = pop; scaleY = pop
-                        translationY = -10.dp.toPx() * kotlin.math.sin(Math.PI.toFloat() * t)
-                    },
-                    size = 18.dp,
-                )
-                Column {
-                    Text(
-                        if (busy) "Finding something…" else if (nothing) "Nothing matches, try other options" else "Surprise me",
-                        style = BlushType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.W600),
-                        color = ink,
-                    )
-                    Text(options.describe(), style = BlushType.caption, color = quiet, maxLines = 1)
+                } else {
+                    SurprisePick(app, model, result, panel, onPlay = { play(result) }, onAgain = { rollNow() }, onOptions = { editing = true })
                 }
             }
-        }
-        // The options: a small round button with the filter icon.
-        FocusSurface(
-            onClick = { editing = true },
-            onFocused = { onOptions = true; model.heroFocused = false },
-            modifier = Modifier.padding(top = 6.dp).focusRequester(tune).size(44.dp),
-            shape = androidx.compose.foundation.shape.CircleShape,
-            focusedScale = 1.06f,
-            ringWidth = 0.dp,
-            background = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
-            focusedBackground = androidx.compose.ui.graphics.Color(0xFFF5F5F7),
-        ) { focused ->
-            Icon(Icons.Filter, "Surprise me options", if (focused) androidx.compose.ui.graphics.Color(0xFF14151B) else Blush.colors.text, Modifier.align(Alignment.Center), size = 18.dp)
         }
     }
     if (editing) SurpriseOptionsPanel(
         app,
         options,
-        onChange = { options = it; app.repo.store.surpriseOptions = it },
+        onChange = { options = it; repo.store.surpriseOptions = it; model.surprisePick = null; model.surpriseBatch = emptyList() },
         onDismiss = {
             editing = false
-            scope.launch { tune.focusWhenReady("HomeScreen.surpriseOptions") }
+            scope.launch { awaitFocus("HomeScreen.surpriseOptions") { model.focus.requestKey("surprise") } }
         },
     )
+}
+
+private val SurpriseHeight = 300.dp
+
+/** Five posters fanned out like a hand of cards; while rolling, the middle one is the reel. */
+@Composable
+private fun PosterFan(repo: Repo, batch: List<BaseItemDto>, reel: BaseItemDto?, rolling: Boolean, bump: Float, modifier: Modifier = Modifier) {
+    val w = 116.dp
+    val h = w * 1.5f
+    val sideAlpha by androidx.compose.animation.core.animateFloatAsState(if (rolling) 0.35f else 0.9f, tween(300), label = "fanSides")
+    Box(modifier.width(w + 62.dp * 4).height(h + 30.dp), contentAlignment = Alignment.Center) {
+        for (slot in intArrayOf(-2, 2, -1, 1, 0)) {
+            val item = if (slot == 0 && reel != null) reel else batch.getOrNull(slot + 2)
+            val a = kotlin.math.abs(slot)
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        translationX = (slot * 62).dp.toPx()
+                        translationY = (a * a * 5).dp.toPx()
+                        rotationZ = slot * 6f
+                        val sc = if (slot == 0) bump else 1f - a * 0.06f
+                        scaleX = sc; scaleY = sc
+                        alpha = if (slot == 0) 1f else sideAlpha
+                        shape = RoundedCornerShape(10.dp)
+                        clip = true
+                    }
+                    .size(w, h)
+                    .background(item?.posterTint() ?: androidx.compose.ui.graphics.Color(0xFF24252C)),
+            ) {
+                if (item != null) RemoteImage(repo.posterUrl(item), Modifier.fillMaxSize(), crossfade = false)
+            }
+        }
+    }
+}
+
+/** The pick, filling the panel: its picture at the right melting into the panel, and on the left what it is, with what to do. */
+@Composable
+private fun SurprisePick(app: AppState, model: HomeModel, item: BaseItemDto, panel: androidx.compose.ui.graphics.Color, onPlay: () -> Unit, onAgain: () -> Unit, onOptions: () -> Unit) {
+    val repo = app.repo
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f)) {
+            RemoteImage(repo.backdropUrl(item, 960) ?: repo.thumbUrl(item, 640), Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to panel, 0.45f to panel.copy(alpha = 0.55f), 1f to androidx.compose.ui.graphics.Color.Transparent)))
+        }
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 32.dp).width(380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("TONIGHT'S PICK", style = BlushType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.W700, letterSpacing = 1.2.sp), color = Blush.colors.accent.color)
+            Box(Modifier.height(56.dp), contentAlignment = Alignment.BottomStart) {
+                val logo = repo.logoUrl(item)
+                if (logo != null) LogoImage(logo, area = 12000f, maxWidth = 260.dp, maxHeight = 56.dp)
+                else Text(item.displayTitle(), style = BlushType.display.copy(fontSize = 24.sp, lineHeight = 28.sp), maxLines = 2)
+            }
+            val meta = listOfNotNull(item.metaLine().takeIf { it.isNotEmpty() }, item.scoreText()).joinToString("  ·  ")
+            if (meta.isNotEmpty()) Text(meta, style = BlushType.caption, color = Blush.colors.textMuted, maxLines = 1)
+            item.overview?.let { Text(it, style = BlushType.body, color = Blush.colors.textSoft, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val play = remember { androidx.compose.ui.focus.FocusRequester() }
+                // The remote moves straight onto Play when the pick lands (the roll button it was on is fading away).
+                LaunchedEffect(item.id) { play.focusWhenReady("HomeScreen.surprisePick") }
+                HeroPlayButton(
+                    if (item.progress() != null) "Resume" else "Play", progress = item.progress(), onClick = onPlay,
+                    modifier = Modifier.width(104.dp).focusRequester(play)
+                        .focusProperties { left = androidx.compose.ui.focus.FocusRequester.Cancel }
+                        .onFocusChanged { if (it.hasFocus) { model.focus.remember("surprise"); model.heroFocused = false } }
+                        .restorableFocus(model.focus, "surprise"),
+                )
+                RoundIconButton(Icons.Info, "Details", onClick = { model.leaving = true; app.go(Route.Details(item.id, preview = item)) },
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) model.heroFocused = false })
+                RoundIconButton(Icons.Dice, "Pick another", onClick = onAgain,
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) model.heroFocused = false })
+                RoundIconButton(Icons.Filter, "Surprise me options", onClick = onOptions,
+                    modifier = Modifier.focusProperties { right = androidx.compose.ui.focus.FocusRequester.Cancel }
+                        .onFocusChanged { if (it.hasFocus) model.heroFocused = false })
+            }
+        }
+    }
 }
 
 /** The pop-up for what "Surprise me" picks from. OK on a row steps through its choices; Genre opens a list. */

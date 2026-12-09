@@ -364,6 +364,32 @@ class Repo(private val jellyfin: Jellyfin, private val baseDevice: DeviceInfo, v
         }
     }
 
+    /** Up to [count] random titles that fit "Surprise me"'s options and have a poster (its fan, reel and pick). */
+    suspend fun surpriseBatch(o: SurpriseOptions = store.surpriseOptions, count: Int = 12): List<BaseItemDto> = withContext(Dispatchers.IO) {
+        val types = when (o.kind) {
+            SurpriseOptions.SERIES -> listOf(BaseItemKind.SERIES)
+            SurpriseOptions.EITHER -> listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)
+            else -> listOf(BaseItemKind.MOVIE)
+        }
+        val range = o.minutes
+        api.itemsApi.getItems(
+            userId = userId,
+            includeItemTypes = types,
+            recursive = true,
+            sortBy = listOf(ItemSortBy.RANDOM),
+            isPlayed = if (o.includeWatched) null else false,
+            genres = listOfNotNull(o.genre),
+            minCommunityRating = o.minRating.takeIf { it > 0 }?.toDouble(),
+            imageTypes = listOf(ImageType.PRIMARY),
+            limit = if (range == null) count else count * 4,
+            fields = cardFields,
+            enableUserData = true,
+        ).content.items.filter { item ->
+            if (range == null || item.type == BaseItemKind.SERIES) true
+            else { val m = (item.runTimeTicks ?: 0L) / 600_000_000L; m > 0 && m in range }
+        }.take(count)
+    }
+
     /** A handful of random films and series that have artwork, for the rotating banner. */
     suspend fun featured(count: Int = 5): List<BaseItemDto> = withContext(Dispatchers.IO) {
         api.itemsApi.getItems(
