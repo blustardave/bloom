@@ -80,13 +80,14 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
-### Next CI build (tested as 0.3.182-local on the stick): errors and crashes also go to Android's log
+### Next CI build (tested as 0.3.182/0.3.183-local on the stick): errors and crashes also go to Android's log
 - `ErrorLog.echo` (shared hook) → `CrashLog.log` on the TV: every new Recent-errors entry and every crash is written to logcat
   with tag `Bloom` (split under Android's ~4,000-character limit). At start-up Bloom logs "Bloom <version> started", the saved
   crash if any, and the newest 30 saved errors (one trace line each; more than that got pruned by the stick's 256 KB log).
 - `scripts/logs.sh` reads it over adb (`-f`, `--restart`, `--all`); see CLAUDE.md. No visible change in the app.
-- Noticed: the same failure with a different local port number (e.g. "from /x.x.x.x (port 43066)") counts as a new entry, so
-  repeated connection timeouts fill the list instead of folding into one with a count.
+- Recent errors now fold repeats of a connection failure: `ErrorLog.tidy` drops the device's own address and changing local
+  port ("from /x.x.x.x (port 43066)") from the text, and lists saved earlier are tidied and folded when loaded. On the owner's
+  stick 116 entries became 17 (one row ×92). Tested as 0.3.183-local.
 
 ### Build 261 → app 0.3.178 (pictures that fail to load are recorded)
 - Owner reported (24 Nov, on 0.3.176): some posters, thumbnails, and details-page backgrounds/logos not loading. Nothing in

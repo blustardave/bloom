@@ -46,8 +46,28 @@ object ErrorLog {
         synchronized(lock) {
             file = f
             entries.clear()
-            runCatching { if (f.exists()) parse(f.readText()).forEach { entries.addLast(it) } }
+            runCatching { if (f.exists()) foldSaved(parse(f.readText())).forEach { entries.addLast(it) } }
         }
+        if (f.exists()) scheduleSave() // writes the folded list back
+    }
+
+    /**
+     * Lists saved before the port was taken out of [describe] hold one entry per connection attempt: tidy their text the same
+     * way and fold matching ones together (counts added, first and last times kept), newest first as saved.
+     */
+    private fun foldSaved(saved: List<Entry>): List<Entry> {
+        val byKey = LinkedHashMap<Pair<String, String>, Entry>()
+        for (e in saved) {
+            val what = tidy(e.what)
+            val kept = byKey[e.where to what]
+            if (kept == null) {
+                byKey[e.where to what] = Entry(e.where, what, e.trace, e.firstAt, e.lastAt, e.count)
+            } else {
+                kept.count += e.count
+                kept.lastAt = maxOf(kept.lastAt, e.lastAt)
+            }
+        }
+        return byKey.values.sortedByDescending { it.lastAt }
     }
 
     fun record(where: String, error: Throwable) {
@@ -91,8 +111,14 @@ object ErrorLog {
     private fun describe(e: Throwable): String {
         val parts = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(3)
             .map { t -> t::class.java.simpleName + (t.message?.takeIf { it.isNotBlank() }?.let { ": " + it.take(300) } ?: "") }
-        return parts.joinToString("\n  caused by ")
+        return tidy(parts.joinToString("\n  caused by "))
     }
+
+    // Connection errors name this device's own address and a port that changes on every attempt ("failed to connect to
+    // /server (port 8096) from /device (port 43066) after 6000ms"). That part says nothing useful and stopped repeats of the
+    // same failure folding into one entry, so it's taken out. The server's address and port stay.
+    private val ownEnd = Regex(""" from /[0-9A-Fa-f.:%\[\]]+ \(port \d+\)""")
+    private fun tidy(what: String) = what.replace(ownEnd, "")
 
     private fun trace(e: Throwable): String {
         val ours = e.stackTrace.filter { it.className.startsWith("app.blush") }.take(4)

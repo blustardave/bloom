@@ -40,7 +40,9 @@ class BlushApplication : Application(), SingletonImageLoader.Factory {
         CrashLog.log(android.util.Log.INFO, "Bloom ${BuildConfig.VERSION_NAME} started")
         CrashLog.read(this)?.let { CrashLog.log(android.util.Log.ERROR, "Saved crash from last time:\n$it") }
         ErrorLog.summary().takeIf { it.isNotEmpty() }?.let {
-            CrashLog.log(android.util.Log.INFO, "Saved recent errors (newest 30 of ${ErrorLog.entries().size}, oldest first):\n$it")
+            val total = ErrorLog.entries().size
+            val shown = if (total > 30) "newest 30 of $total" else "$total"
+            CrashLog.log(android.util.Log.INFO, "Saved recent errors ($shown, oldest first):\n$it")
         }
         // The server code is shared with the Mac app; only the SDK set-up, device name and settings file are Android's own.
         val device = androidDevice(this)
