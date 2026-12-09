@@ -82,6 +82,26 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.197-local): remote behaviour sweep (item d, bug fixes)
+- Library/Watchlist (`browse/LibraryScreen.kt` BrowsePage): coming back from a title, "All" lit up for ~0.2 s before the
+  remote jumped to the tile. Cause (traced): when the title page's focused button is removed, Android clears focus and
+  re-enters the window, and Compose hands focus to the first focusable, the toolbar. The toolbar is now a focus group whose
+  `enter` is cancelled while the page is still placing the remote (`settling`, ends when the grid has focus or after 1.5 s).
+  Back from the bar returns to the toolbar if that's where you left from (`lastOnToolbar`), otherwise to the tile.
+- Settings: Back with a list open closes the list (onto its heading); Back from the options goes to their tab in the menu;
+  Back from the menu opens the bar.
+- Title page: Back in the lower half goes up to Play first, then leaves (handler always on while the page is current and reads
+  `lower` only when pressed, so the slide still rebuilds nothing). Leaving an episode's player lands on that episode in the
+  Episodes tab, in its season (`AppState.back` arms `DetailsMemory` with `ep:<id>` and the season; episode tiles are
+  `restorable`). Not tested on the stick (needs an episode played).
+- Player panel (`components/Panel.kt` SidePanel): Left closed the panel from a parent preview handler, before ◀ ▶ rows
+  (subtitle size/timing) could use it; now it listens after the rows. Back with a list open closes just the list.
+  Stepper not tested on the stick (the test film has no subtitles).
+- Search: Right off the keyboard's right edge, from any row, goes to the first result; Left from the results returns to the
+  key you were last on (`focusRestorer`). Up from the keyboard goes to the suggestion chips, then the bar.
+- Checked and already right: entering a title page from Home, library, search, person and another title lands on Play; Back
+  returns to the tile it was opened from in each case; Home: Back from a row opens the bar and Back again returns.
+
 ### Next CI build (tested as 0.3.196-local): nav pill, player errors and options (item c, general performance)
 - Nav pill (`ui/SideRail.kt` TopBar): the "odd jump" after Back was the cursor snapping to the current page's name at full
   brightness the moment focus left the bar (and the white label hiding in it for a frame). Now nothing snaps on leaving: the

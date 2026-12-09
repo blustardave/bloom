@@ -232,7 +232,7 @@ fun DetailsScreen(app: AppState, itemId: UUID, preview: BaseItemDto? = null) {
                     nextKnown = true
                         seasons = seasonsAsk.await()
                         // Always opens on the left-most season; the next episode is still marked in whichever season it is in.
-                        seasonId = seasons.firstOrNull()?.id
+                        seasonId = mem.season.takeIf { restoring }?.takeIf { s -> seasons.any { it.id == s } } ?: seasons.firstOrNull()?.id
                         if (seasons.isEmpty()) episodesLoaded = true
 
                     }
@@ -246,6 +246,7 @@ fun DetailsScreen(app: AppState, itemId: UUID, preview: BaseItemDto? = null) {
     LaunchedEffect(seasonId) {
         val series = item ?: return@LaunchedEffect
         val season = seasonId ?: return@LaunchedEffect
+        mem.season = season
         episodes = logged("DetailsScreen.DetailsScreen") { repo.episodes(series.id, season) }.getOrDefault(emptyList())
         episodesLoaded = true
 
@@ -302,6 +303,11 @@ fun DetailsScreen(app: AppState, itemId: UUID, preview: BaseItemDto? = null) {
         // 0 = the banner, 1 = the lower half. The whole page moves by sliding as one layer (and the picture changes with it), which
         // the graphics side does without measuring or building anything again: that is what keeps the move smooth.
         val slide = remember { androidx.compose.animation.core.Animatable(if (lower) 1f else 0f) }
+        // Back in the lower half goes up to Play first (the banner slides back down); Back again leaves the page.
+        // (Always on while this page is the one showing, and reads `lower` only when pressed, so sliding rebuilds nothing.)
+        androidx.activity.compose.BackHandler(enabled = (app.current as? Route.Details)?.itemId == itemId) {
+            if (lower && runCatching { playFocus.requestFocus() }.getOrDefault(false)) Unit else if (!app.back()) Unit
+        }
         // The "magnet": focus in the lower half snaps it up to fill the screen; back in the banner snaps it down.
         LaunchedEffect(Unit) {
             androidx.compose.runtime.snapshotFlow { lower }.collectLatest { low ->
@@ -774,9 +780,11 @@ private fun EpisodesTab(
             Text("No episodes here yet.", style = BlushType.body, color = Blush.colors.textMuted, modifier = Modifier.padding(start = PageStart, top = 8.dp))
         }
         androidx.compose.runtime.key(seasonId) {
-            val start = episodes.indexOfFirst { it.id == nextEpisode?.id }.coerceAtLeast(0)
+            // Back from an episode's player: that episode's row; otherwise the next episode's.
+            val returning = LocalDetailsMemory.current?.pending as? String
+            val start = episodes.indexOfFirst { "ep:${it.id}" == returning }.takeIf { it >= 0 } ?: episodes.indexOfFirst { it.id == nextEpisode?.id }.coerceAtLeast(0)
             TopAwareGrid(episodes, columns = 4, key = { it.id }, aspect = 16f / 9f, rowGap = 18.dp, extraHeight = 42.dp, startRow = start / 4, topUp = selectedSeason.takeIf { seasons.size > 1 }) { ep, w ->
-                Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.width(w).restorable("ep:${ep.id}"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     PictureTile(
                         url = app.repo.thumbUrl(ep),
                         title = "",

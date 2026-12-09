@@ -277,6 +277,7 @@ fun WatchlistScreen(app: AppState) {
     BrowsePage(app, src)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun BrowsePage(app: AppState, src: BrowseSource) {
     val repo = app.repo
@@ -316,11 +317,20 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
     // The way back to the title the remote was on (Down from the toolbar, and Right out of the side bar).
     val back = remember { TileReturn() }
     val scope = rememberCoroutineScope()
+    // While the page is putting the remote on its title (coming back with Back, or opening), the toolbar doesn't take it. When the
+    // page you were on closes, Android hands the remote to the first thing it finds here, the "All" button, which then lit up for
+    // a moment before the remote jumped to the title.
+    var settling by remember { mutableStateOf(true) }
+    // Whether the remote was last on the toolbar (rather than a title), so coming back from the bar returns there.
+    var lastOnToolbar by remember { mutableStateOf(false) }
+    LaunchedEffect(gridHasFocus) { if (gridHasFocus) { settling = false; lastOnToolbar = false } }
+    LaunchedEffect(Unit) { delay(1500); settling = false }
     val railReturn = LocalRailReturn.current
     DisposableEffect(railReturn) {
-        railReturn?.restore = { back.go() }
+        railReturn?.restore = { if (lastOnToolbar) runCatching { allButton.requestFocus() }.isSuccess else back.go() }
         onDispose { if (railReturn?.restore != null) railReturn.restore = null }
     }
+
 
     LaunchedEffect(Unit) {
         genres = logged("LibraryScreen.BrowsePage") { repo.genres(src.parentId) }.getOrDefault(emptyList())
@@ -354,7 +364,7 @@ private fun BrowsePage(app: AppState, src: BrowseSource) {
         Column(Modifier.fillMaxSize().padding(start = ContentStart, top = PageTop)){
             // The title on the left; on the same line at the right, what to show, the genres, the order and the view.
             Row(
-                Modifier.fillMaxWidth().padding(end = ContentEnd).onPreviewKeyEvent { e ->
+                Modifier.fillMaxWidth().padding(end = ContentEnd).onFocusChanged { if (it.hasFocus) lastOnToolbar = true }.focusProperties { enter = { if (settling) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup().onPreviewKeyEvent { e ->
                     if (e.key == Key.DirectionDown && e.type == KeyEventType.KeyDown) (back.go() || runCatching { entry.requestFocus() }.getOrDefault(false)) else false
                 },
                 verticalAlignment = Alignment.CenterVertically,

@@ -55,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -121,6 +123,7 @@ private val SpaceSymbolWidth = 26.dp
 /** The bottom row's four keys (space, delete, voice, clear) are all this wide, with the usual gap, so together they match the keys above. */
 private val BottomKeyWidth = (KeyboardWidth - KeyGap * 3) / 4
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SearchScreen(app: AppState) {
     var query by remember { mutableStateOf(app.searchQuery) }
@@ -288,7 +291,28 @@ fun SearchScreen(app: AppState) {
                         onClear = { type("") },
                         listening = voice.listening,
                         firstKey = firstKey,
-                        modifier = Modifier.padding(start = BarOverhang),
+                        modifier = Modifier
+                            // Right off the keyboard's right-hand edge, from any row, goes to the first result (not whichever tile is
+                            // level with the key).
+                            .focusProperties {
+                                exit = { dir ->
+                                    if (dir != androidx.compose.ui.focus.FocusDirection.Right) FocusRequester.Default
+                                    else {
+                                        val first = if (query.trim().isEmpty()) recent.firstOrNull()?.let { "recent-${it.id}" }
+                                            else titles.firstOrNull()?.let { "t-${it.id}" } ?: people.firstOrNull()?.let { "person-${it.id ?: it.name}" }
+                                        if (first != null) scope.launch {
+                                            gridState.scrollToItem(0)
+                                            awaitFocus("SearchScreen.toResults") { handles[first]?.tryFocus() == true }
+                                        }
+                                        FocusRequester.Cancel
+                                    }
+                                }
+                            }
+                            .focusGroup()
+                            // Left back from the results returns to the key you were last on, to carry on typing.
+                            .focusRestorer(firstKey)
+                            .focusGroup()
+                            .padding(start = BarOverhang),
                     )
                     VoiceNote(voice)
                 }

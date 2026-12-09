@@ -163,7 +163,12 @@ class AppState(val repo: Repo) {
         (stack.last() as? Route.Details)?.let { page ->
             // Back from the player lands on the page afresh (the remote on Play); back from another title or a person's page puts
             // the page back as it was left.
-            if (left is Route.Player) detailsMemory.remove(page.itemId) else detailsMemory[page.itemId]?.armed = true
+            // An episode's player goes back to that episode in the series' list (the one playing when you left, if it moved on).
+            val ep = (left as? Route.Player)?.item?.takeIf { it.type == org.jellyfin.sdk.model.api.BaseItemKind.EPISODE && it.seriesId == page.itemId }
+            if (ep != null) detailsMemory.getOrPut(page.itemId) { DetailsMemory() }.apply {
+                tab = "Episodes"; focused = "ep:${ep.id}"; season = ep.seasonId; lower = true; armed = true
+            }
+            else if (left is Route.Player) detailsMemory.remove(page.itemId) else detailsMemory[page.itemId]?.armed = true
         }
         // Leaving Settings by Back lands on Home too, so changes made to Home's rows apply here as well.
         if (stack.last() == Route.Home && homeChanged) {
@@ -224,6 +229,8 @@ class GridMemory(var index: Int = 0, var offset: Int = 0, var focusedId: java.ut
 
 class DetailsMemory {
     var tab: String? = null
+    /** The season showing in the Episodes tab. */
+    var season: java.util.UUID? = null
     var lower: Boolean = false
     /** The tile or name the remote was on. */
     var focused: Any? = null

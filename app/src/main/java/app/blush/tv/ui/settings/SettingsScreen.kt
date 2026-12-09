@@ -159,6 +159,9 @@ fun SettingsScreen(app: AppState) {
     var inOptions by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { tabFocus.getValue(Tab.Appearance).requestFocus() } }
 
+    // Back from the options goes to their tab in the menu; Back from the menu then opens the navigation bar (WithRail).
+    androidx.activity.compose.BackHandler(enabled = inOptions) { runCatching { tabFocus.getValue(tab).requestFocus() } }
+
     CompositionLocalProvider(LocalPanelTextScale provides 0.88f, LocalRowCorner provides 12.dp, LocalOptionIndent provides 0.dp) {
         Row(
             Modifier
@@ -521,6 +524,8 @@ private fun AppearancePane(app: AppState) {
     val hf = rememberHeaderFocus()
     val store = app.repo.store
     var open by remember { mutableStateOf<String?>(null) }
+    // Back closes an open list first, back onto its heading.
+    androidx.activity.compose.BackHandler(enabled = open != null) { val k = open; open = null; k?.let { hf.restore(it) } }
     // The panel is off at start-up whatever was saved, so the switch shows what is happening now.
     var lite by remember { mutableStateOf(store.liteMode) }
     var previews by remember { mutableStateOf(store.previews) }
@@ -675,6 +680,8 @@ private var cachedLibraries: List<BaseItemDto>? = null
 private fun NavBarPane(app: AppState) {
     val hf = rememberHeaderFocus()
     var open by remember { mutableStateOf<String?>(null) }
+    // Back closes an open list first, back onto its heading.
+    androidx.activity.compose.BackHandler(enabled = open != null) { val k = open; open = null; k?.let { hf.restore(it) } }
     // Kept from the last visit, so the list is there straight away; it is refreshed quietly behind it.
     var libraries by remember { mutableStateOf(cachedLibraries) }
     var attempt by remember { mutableStateOf(0) }
@@ -768,6 +775,8 @@ private fun PlaybackPane(app: AppState) {
     val hf = rememberHeaderFocus()
     val store = app.repo.store
     var open by remember { mutableStateOf<String?>(null) }
+    // Back closes an open list first, back onto its heading.
+    androidx.activity.compose.BackHandler(enabled = open != null) { val k = open; open = null; k?.let { hf.restore(it) } }
     var bitrate by remember { mutableStateOf(store.maxBitrate) }
     var passthrough by remember { mutableStateOf(store.passthroughAudio) }
     var autoNext by remember { mutableStateOf(store.autoNextEpisode) }
@@ -823,6 +832,8 @@ private fun SubtitlesPane(app: AppState) {
     val hf = rememberHeaderFocus()
     val store = app.repo.store
     var open by remember { mutableStateOf<String?>(null) }
+    // Back closes an open list first, back onto its heading.
+    androidx.activity.compose.BackHandler(enabled = open != null) { val k = open; open = null; k?.let { hf.restore(it) } }
     // Bumped on every change, so the preview redraws from the saved settings.
     var changes by remember { mutableIntStateOf(0) }
     val look = remember(changes) { SubtitleLook.of(store) }

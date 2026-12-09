@@ -1895,6 +1895,8 @@ private fun SettingsPanel(
     fun toggle(section: String) {
         open = if (open == section) null else section
     }
+    // Back with a list open closes just the list, back onto its heading (as in Settings); with none open it closes the panel.
+    BackHandler(enabled = open != null) { open?.let { close(it) } }
 
     val subtitleValue = subtitles.firstOrNull { it.index == selectedSubtitle }?.let { streamName(it, "Subtitles") } ?: "Off"
     val audioValue = audio.firstOrNull { it.index == selectedAudio }?.let { streamName(it, "Track") } ?: "Default"

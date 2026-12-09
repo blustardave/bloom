@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -74,8 +75,9 @@ fun SidePanel(
     Column(
         modifier
             .then(shape)
-            // Left closes the panel (it opened from the right), so it needs no close button.
-            .onPreviewKeyEvent { e ->
+            // Left closes the panel (it opened from the right), so it needs no close button. Only when the row with the remote didn't use
+            // Left itself (a ◀ ▶ setting does), which is why this listens after the rows rather than before them.
+            .onKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onClose(); true } else false
             }
             .padding(start = if (floating) 14.dp else 26.dp, end = if (floating) 14.dp else 20.dp, top = if (floating) 16.dp else 24.dp, bottom = 10.dp),
