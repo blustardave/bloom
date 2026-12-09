@@ -370,8 +370,10 @@ private fun Pane(tab: Tab, hf: HeaderFocus? = null, content: PaneScope.() -> Uni
                 // which drew every line of text in Settings through an extra bitmap and could soften it).
                 .drawWithContent {
                     drawContent()
+                    // Solid down to just below the navigation bar (its pill ends ~42 dp down), so nothing scrolled up shows faintly
+                    // beside it; then a short fade.
                     val end = top.toPx()
-                    val start = 8.dp.toPx()
+                    val start = 44.dp.toPx()
                     drawRect(Brush.verticalGradient(0f to bg, 1f to bg.copy(alpha = 0f), startY = start, endY = end), size = Size(size.width, end))
                     drawRect(bg, size = Size(size.width, start))
                 }
