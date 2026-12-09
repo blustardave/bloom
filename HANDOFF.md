@@ -82,6 +82,15 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.190-local): player, a quick second Back leaves
+- With the controls showing, Back hides them; a second Back within 450 ms was ignored (`hiddenAt`, written for "the same press
+  arriving twice", which the remote doesn't do), so a quick double Back didn't leave the video. Removed. Tested on the stick:
+  quick double Back leaves; a single Back still only hides the controls.
+- Audit of the remaining remote rules (owner asked to clean up odd ones): kept held-key pacing (Details 90 ms, Library 75 ms,
+  Search delete 60 ms, player skip 140 ms), long-press OK menus, double-open guards, two-press sign out / switch server, OK to
+  start typing, Left on Play doing nothing. Leftovers from the old left side bar remain (Back on Home goes to the top bar and
+  the tile stays wide without its ring; comments still say "side bar"); worth tidying when Home is next touched.
+
 ### Next CI build (tested as 0.3.189-local): one way of moving along a row
 - Removed the old Left/Right handling on Home rows (it ignored a press whenever the row was more than ~1.2 slots behind going
   left, ~3.5 going right) and the Settings → Home switch "Quicker row movement" (`Store.quickNav`) that chose between it and

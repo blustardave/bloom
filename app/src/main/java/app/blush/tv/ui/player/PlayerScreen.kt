@@ -614,7 +614,6 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
 
     // Set when Back hides the controls: they vanish quickly, and the selection stays put until they've gone.
     var quickHide by remember { mutableStateOf(false) }
-    var hiddenAt by remember { mutableLongStateOf(0L) }
     // Intro and credits come from the server's media segments (sent by Bookend): one INTRO and one OUTRO at most, fetched afresh
     // each time playback starts. Each is only "on" between its own start and end, so whatever follows the credits (a post-credits
     // scene, a next-episode preview) is left uncovered.
@@ -776,9 +775,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
             tilesVisible -> tilesDismissed = true
             // Paused with the controls showing: the first Back clears them too, the second leaves.
             // Back with the controls showing always just hides them.
-            controlsVisible -> { quickHide = true; hiddenAt = System.currentTimeMillis(); controlsVisible = false }
-            // A second press while they're still fading out is the same press arriving twice: ignore it.
-            System.currentTimeMillis() - hiddenAt < 450 -> Unit
+            controlsVisible -> { quickHide = true; controlsVisible = false }
             else -> {
                 // Silence straight away: the player itself is only let go once the screen has finished fading out.
                 player.pause()
@@ -798,7 +795,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                 // Taken here so nothing underneath can use it up first (that only un-selected the button).
                 if (event.key == Key.Back && controlsVisible && !panelOpen && !volumeOpen && error == null) {
                     if (event.type == KeyEventType.KeyUp) {
-                        quickHide = true; hiddenAt = System.currentTimeMillis(); controlsVisible = false
+                        quickHide = true; controlsVisible = false
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -989,7 +986,7 @@ fun PlayerScreen(app: AppState, route: Route.Player) {
                     introPrompt = false
                     segments.firstOrNull { it.type == MediaSegmentType.INTRO }?.let { player.seekTo(it.endTicks / TICKS_PER_MS) }
                     // Skipping from the controls closes them too, straight back to the picture.
-                    if (controlsVisible) { quickHide = true; hiddenAt = System.currentTimeMillis(); controlsVisible = false }
+                    if (controlsVisible) { quickHide = true; controlsVisible = false }
                 },
                 countdown = if (introPrompt) ({ introTimer.value }) else null,
                 modifier = Modifier.focusRequester(skipFocus).focusProperties { down = if (controlsVisible) seekFocus else FocusRequester.Default },
