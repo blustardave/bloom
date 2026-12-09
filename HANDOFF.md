@@ -28,8 +28,11 @@ the Fire Stick treat Bloom as a different app: sign-in and settings lost). Kotli
 
 ## Building, versions and installing
 
-- The cloud session can't compile Android code locally (no Google Maven access). **GitHub Actions builds every push
-  to `main`** (`.github/workflows/build.yaml`): read the job log for `e: ` lines. Useful:
+- **Local builds work on the owner's Mac** (since 9 Dec 2026): Android Studio + SDK installed, `local.properties` points at
+  `~/Library/Android/sdk`. With `JAVA_HOME` set to Android Studio's Java (see CLAUDE.md), `./gradlew assembleRelease` builds
+  in about 2 minutes, so compile errors can be caught before pushing. Local APKs are versionCode 1 and won't install over
+  a CI build: the owner still installs the CI APK. (Cloud sessions still can't compile: no Google Maven access.)
+- **GitHub Actions builds every push to `main`** (`.github/workflows/build.yaml`): read the job log for `e: ` lines. Useful:
   `gh api repos/blustardave/bloom/actions/runs --jq '.workflow_runs[0]'`, then
   `gh api repos/blustardave/bloom/actions/jobs/<id>/logs | grep -E '^.{29}e: '`. The log also prints
   `aapt2 dump badging` (package, version, icon/banner) in the "Show what the APK declares" step.
@@ -58,70 +61,22 @@ the Fire Stick treat Bloom as a different app: sign-in and settings lost). Kotli
 - Diagnostics in the app: the player's ⋮ → **Playback info** (how it's playing, codecs, decoders, dropped frames,
   speed); crashes are saved and shown on next launch ("Bloom crashed last time"). Ask for photos of either.
 
-## Code map (`app/src/main/java/app/blush/tv/`)
+## Code map and pitfalls
 
-- `data/Repo.kt`: every server call. Browsing (`browse`/`browsePage`), search (`searchAll`, credit index
-  `credits()`), images, favourites, watched state, media segments, `resume()` (one per series), `moreLikeThis()`
-  (scored recommendations), `previewSource()`.
-- `data/Store.kt`: SharedPreferences (file "blush"): server, saved users, accent, previews mode, library view,
-  hidden home rows, pinned libraries, subtitle look, bitrate.
-- `playback/Playback.kt`: device profile (decoders, 10-bit, max size, stereo/passthrough), playback info, stream
-  URL, progress reporting, `stopConversion`. `playback/AudioSink.kt`: `AudioMode` + renderers factory that can force
-  decoding sound on the device (used for playback speed and for previews).
-- `ui/App.kt`: screen switching (new screen fades over the old) + crash screen. `ui/AppState.kt`: route stack,
-  `CategorySpec` for "View all", per-session memory (search text, library filters).
-- `ui/SideRail.kt`: side bar + `WithRail` (Left/Back opens the bar; the bar is a focus group with its own Up/Down;
-  `railArmed` stops it grabbing focus on its own). Also `RailWidth`, `ContentStart`, `ContentEnd`, `PageTop`.
-- `ui/home/HomeScreen.kt`: banner (`HeroBackdrop`, `shownHero`), rows loaded top-down, endless carousel rows
-  (`LoopCycles`, `tileKey`), `ExpandingPoster`, the preview player (`FocusWatcher`, `previewWindow`,
-  `PreviewVideo`).
-- `ui/details/DetailsScreen.kt` (banner shares `components/BannerInfo.kt` with Home; tabs; blurred lower half),
-  `ui/details/PersonScreen.kt`, `ui/player/PlayerScreen.kt` (+ `SubtitleLook.kt`), `ui/browse/BrowseScreens.kt`
-  (search, libraries, library with filters, "View all", watchlist), `ui/settings/SettingsScreen.kt`,
-  `ui/auth/AuthScreens.kt` (server, sign-in, profiles, `Wordmark()`).
-- `ui/components/`: `FocusSurface` (zoom + ring on focus), cards, `LogoImage`, `Panel.kt` (`SidePanel`, dropdowns),
-  `Blur.kt` (`BlurredImage`), `Focus.kt` (`FocusMemory`), `Scrolling.kt` (`PivotScroll`), `fadeInOnAppear`.
-- Text sizes: `ui/theme/Theme.kt` (`BlushType`). Logo artwork: mipmaps (square icon), `drawable-xhdpi/xxxhdpi/banner.png`,
-  `drawable-nodpi/bloom_wordmark.png`; the source SVGs aren't in the repo (simple flat jellyfish, #F4A6B8).
+Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Keep them up to date there, not here.
 
-Shared with the Mac app: `shared/src/commonMain/kotlin/app/blush/tv/` (same packages as above). Mac app: `desktop/` (see
-`docs/MAC_PORT.md`).
+## Current state and open items (as of build 261 / app 0.3.178, 9 Dec 2026)
 
-## Pitfalls learned the hard way
-
-- Inside composables, the parameter `app` shadows the `app.blush.tv` package: use imports, never fully-qualified
-  `app.blush.tv.…` names (this broke builds 42 and 47).
-- The SDK needs SLF4J at runtime (`slf4j-api` + `slf4j-nop` are bundled); without it connecting fails.
-- ExoPlayer may only be touched on the main thread; read position etc. before launching background reports.
-- Back: act on **key-up** when handling it inside a panel. Acting on key-down lets the key-up reach the screen's
-  `BackHandler` too (that hid the player's controls and lost focus).
-- Focus moving between two children briefly reports "no focus" on their parent unless the parent is a
-  `focusGroup()` (that broke the side bar's Up/Down).
-- A TextureView inside a layer drawn at alpha 0 never gets its surface: keep it at a tiny alpha while it must
-  render (previews).
-- Animations: read animated values in `layout`/`graphicsLayer`/draw lambdas, not in composition, or every frame
-  rebuilds the UI (main source of jitter on the Fire Stick). Avoid off-screen compositing layers (`Offscreen`,
-  `DstIn` masks) on lists.
-- Requesting focus right after data loads fails until the item has been drawn: retry for a few frames.
-- A screen with nothing focusable traps the remote in the side bar: empty states need a focusable button.
-- Surround audio on stereo outputs must be converted to stereo by the server (audio only); decoding DTS/TrueHD on
-  the device stutters (build 17 vs 19).
-- Fire OS caches launcher tiles; uninstall/replug before judging icon changes.
-
-## Current state and open items (as of 0.2.0, 6 Nov 2026)
-
-- 0.2.0 (run 49) is built but **not yet tested** on the Fire Stick. It's a previews/animation round (see history).
-- The owner's last message had an unfinished line: "It seems that moving left or right": ask what they meant.
-- Player UI dimming/brightening with an HDR film: almost certainly HDR/Dolby Vision tone mapping by the
-  TV. The owner was given TV and Fire Stick settings to try; an optional "play HDR as SDR" setting was offered (server
-  tone-mapping, costly) but not requested.
-- "More like this" improvements offered, not chosen: prefer unwatched, learn from watch history, use the owner's
-  ratings, treat same-collection films specially.
-- Player ideas offered, not chosen: trickplay thumbnails while scrubbing, chapters, zoom/aspect, audio sync offset,
-  "Still watching?".
-- The owner plans a full audit (bugs, odd design, performance) in a fresh session; fragile areas worth a close look:
-  focus handling around the side bar and panels, the Home preview player and tile animation, the endless carousel
-  rows, `PivotScroll` pausing, and Back handling everywhere.
+- Latest: build 261 records pictures that fail to load (Settings → About → Diagnostics → Recent errors). **Next:** ask the
+  owner for that list to find why some posters, thumbnails and details backgrounds/logos don't load (reported on 0.3.176).
+- Build 259 (Home row no longer re-measured on every Left/Right, AUDIT P3 groundwork) is untested on the stick; see its
+  entry for what to watch for.
+- Agreed plan (24 Nov): Fire TV first. Step 1 (stop hiding errors) done in 257. Step 2: replace the focus workarounds
+  (300 ms watchdog in `WithRail`, "retry requestFocus" loops) one per build, guided by the Recent errors log. Later: Home
+  wide tile as an overlay, one long-lived preview player.
+- Mac app paused: built only when the workflow is run by hand with "Build the Mac app" ticked.
+- Offered, not chosen: "More like this" improvements (prefer unwatched, learn from history, use ratings); player extras
+  (trickplay thumbnails, chapters, zoom/aspect, audio sync offset, "Still watching?"); "play HDR as SDR".
 
 ## Change history (newest first)
 
