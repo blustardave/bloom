@@ -82,6 +82,23 @@ Both live in `CLAUDE.md` (code map checked against the files on 9 Dec 2026). Kee
 
 ## Change history (newest first)
 
+### Next CI build (tested as 0.3.186-local): Home tile lag, first round (owner's list item b)
+- Measured on the stick with `dumpsys gfxinfo … framestats` and `atrace` (Bloom is now `<profileable android:shell="true"/>`,
+  so Compose's own trace sections and `android.os.Trace` show up; see CLAUDE.md). Steady taps along a row were fine; the
+  stutter was the first press after resting on a tile (preview playing), and the poster rows' open-out.
+- Cause 1: leaving a previewing tile removed its video view, and ExoPlayer blocks the main thread until the decoder lets go of
+  the surface (52 ms asleep on the main thread in one 76 ms frame). Fixes in `home/Preview.kt`: leaving a tile only pauses
+  (the decoder is stopped later, once the remote is still: `settle`); one `SurfaceTexture` is kept for Home's lifetime
+  (`lendSurface`), so the player's surface never changes; and the clip now lives in one `PreviewOverlay` over the whole of
+  Home (moved to the tile via `PreviewSlot`'s `onPlaced` coordinates, inset by the 2 dp ring so the ring stays on top)
+  instead of an `AndroidView` added to each tile ~0.7 s after resting (a 15–20 ms frame) and removed on the next press.
+- Cause 2 (partly): the window's theme background was painted under Bloom's own on every frame; dropped after the first
+  frame (`MainActivity`). Home's background is now 2 coats instead of 3 (posters 4 instead of 5+).
+- Result, worst frame on the first press after resting: poster rows 41–51 ms → 28–45 ms; Continue watching 40–67 ms → 30–62.
+  Still left: each press on a poster row costs ~8–12 ms composing + ~7–10 ms layout (poster ↔ wide thumbnail swap), and the
+  GPU (PowerVR GE8300) needs ~11 ms a frame, so frames during a row's slide often miss 16.7 ms. Not yet done: tile tint
+  under loaded posters (one more coat), the row's "press ignored while the row catches up" pacing (feels like dropped presses).
+
 ### Next CI build (tested as 0.3.185-local on the stick): focus workarounds replaced (plan step 2)
 - `components/Focus.kt`: `awaitFocus(where) { … }` / `FocusRequester.focusWhenReady(where)` / `tryFocus()`. Tries once per drawn
   frame (up to 60, ~1 s) instead of the old guessed waits ("delay 30–80 ms, try, repeat"). About 30 sites converted (Home

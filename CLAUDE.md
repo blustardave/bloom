@@ -55,6 +55,9 @@ invented names and titles.
   `seriesStart` in `app/build.gradle.kts`). Settings shows "Bloom 0.3.N": when a fix "didn't work", first confirm which
   version is installed.
 - Screenshot tests (Robolectric, `app/src/test/.../PromptShots.kt`; `:desktop:shots`) are pushed by CI to the `shots` branch.
+- **Measuring speed on the stick:** `adb shell dumpsys gfxinfo app.blush.tv reset`, do the moves (one `adb shell 'input keyevent 22; …'`
+  so timing comes from the stick), then `dumpsys gfxinfo app.blush.tv framestats`. For what the main thread does, `atrace
+  --async_start -a app.blush.tv gfx view input sched …` / `--async_stop` (Bloom is profileable, so Compose's sections show).
 - **Driving the stick with `adb shell input keyevent`:** take a screenshot first (`adb exec-out screencap -p > x.png`) and
   after every few presses. Bloom may open on "Who's watching?" instead of Home, where Down + OK is **Switch server**, which
   forgets the server (happened 9 Dec 2026). Never press OK without seeing what has focus. Each key press takes ~1 s over Wi-Fi.

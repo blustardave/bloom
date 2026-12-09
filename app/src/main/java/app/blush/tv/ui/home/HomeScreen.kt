@@ -1308,6 +1308,8 @@ fun HomeScreen(app: AppState, model: HomeModel) {
                 }
             }
         }
+        // The tile preview's clip: one video view over the whole page, moved to whichever tile has the preview.
+        model.preview?.let { PreviewOverlay(it, repo) }
     }
 }
 

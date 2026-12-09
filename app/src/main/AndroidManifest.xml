@@ -25,6 +25,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Blush"
         android:usesCleartextTraffic="true">
+        <profileable android:shell="true" />
 
         <!-- Fire OS ignores android:banner for sideloaded apps and shows the square icon in a grey 16:9 tile; that's
              the best possible outside the Amazon Appstore. A wide image as the app icon (build 37) hid Blush from the

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -102,7 +104,7 @@ class PreviewController(
         private set
     /** 0 = thumbnail, 1 = clip (and its logo). */
     val video = Animatable(0f)
-    var player: ExoPlayer? = null
+    var player by mutableStateOf<ExoPlayer?>(null)
         private set
 
     private var frameReady by mutableStateOf(false)
@@ -282,6 +284,8 @@ class PreviewController(
             while (busy()) delay(100)
             val (start, length) = window(plan.runtimeMs, plan.skips)
             val p = ensurePlayer()
+            // A new clip is about to be opened in the player: the last one's delayed shutdown must not stop it.
+            settle?.cancel()
             frameReady = false
             failed = false
             committed = false
@@ -333,12 +337,30 @@ class PreviewController(
     }
 
     /** Everything off, at once. */
+    /** Shuts the decoder down once the remote has stopped moving (see [stop]). */
+    private var settle: Job? = null
+
     fun stop() {
         job?.cancel()
         job = null
         hoverKey = null
         // Moving between tiles calls this on every press, so it does nothing at all unless there is something to stop.
-        if (loaded) { loaded = false; player?.let { it.volume = 0f; it.stop() } }
+        // Only paused here: stopping shuts the decoder down, and the tile's video picture, which goes in this same frame, then
+        // had to wait for that (the main thread stood still for ~50 ms: a jolt on the first press after a preview). Paused, the
+        // picture lets go at once; the decoder is shut down a moment later, once the remote is still.
+        if (loaded) {
+            loaded = false
+            player?.let { p ->
+                p.volume = 0f
+                p.pause()
+                settle?.cancel()
+                settle = scope.launch {
+                    delay(600)
+                    while (busy()) delay(200)
+                    if (!loaded) p.stop()
+                }
+            }
+        }
         committed = false
         stopClip()
         if (frameReady) frameReady = false
@@ -347,8 +369,41 @@ class PreviewController(
         if (video.value != 0f || video.isRunning) scope.launch(start = CoroutineStart.UNDISPATCHED) { video.snapTo(0f) }
     }
 
+    // One video surface for as long as Home is open, lent to whichever tile is showing a preview. Giving the player a new
+    // surface (or taking its old one away) makes the main thread wait for the decoder to switch over, which is exactly what
+    // a press does when it moves off a previewing tile; with one surface that never changes, the player is never asked to.
+    private var texture: android.graphics.SurfaceTexture? = null
+    private var surface: android.view.Surface? = null
+
+    /** Where the tile showing the preview is, and how its clip is dressed there (read by [PreviewOverlay]). */
+    internal class Anchor(
+        val key: String, val item: BaseItemDto, val coords: androidx.compose.ui.layout.LayoutCoordinates,
+        val logoArea: Float, val logoMaxWidth: Dp, val logoMaxHeight: Dp, val inset: Dp,
+    )
+    internal var anchor by mutableStateOf<Anchor?>(null)
+
+    /** Lends the preview surface to a tile's [TextureView] (made the first time one is needed). */
+    internal fun lendSurface(view: TextureView) {
+        texture?.let { view.setSurfaceTexture(it) }
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                if (texture != null) return
+                texture = st
+                surface = android.view.Surface(st).also { player?.setVideoSurface(it) }
+            }
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {}
+            // Kept, not released, when the tile lets go of it: the next tile takes the same one.
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture) = st !== texture
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
+    }
+
     fun destroy() {
         stop()
+        settle?.cancel()
+        player?.clearVideoSurface()
+        surface?.release(); surface = null
+        texture?.release(); texture = null
         player?.release()
         player = null
     }
@@ -370,8 +425,10 @@ class PreviewController(
 }
 
 /**
- * The preview layer of a tile: the clip over the thumbnail, a shade and the title's logo at the bottom left. Fills the tile's
- * picture area; shows nothing unless the preview belongs to [tileKey]. Only the tile with the remote ever composes it.
+ * A tile's place for the preview: just a marker telling [PreviewOverlay] where the tile is while the preview belongs to it.
+ * The clip itself is not in the tile. Each tile used to carry its own video view, added about 0.7 s after the remote stopped
+ * on it and removed on the next press; adding it cost a 15–20 ms frame and removing it held up the press by ~13 ms. Now one
+ * video view lives over the whole of Home for as long as it is open and is moved to the tile, which costs almost nothing.
  */
 @Composable
 internal fun BoxScope.PreviewSlot(
@@ -385,30 +442,31 @@ internal fun BoxScope.PreviewSlot(
     inset: Dp = 12.dp,
 ) {
     if (preview.activeKey != tileKey) return
-    val player = preview.player ?: return
-    PreviewVideo(player) { preview.video.value }
-    // A title with no thumbnail of its own already carries its logo; the rest bring it in with the clip.
-    if (repo.hasThumb(item)) {
-        val logo = repo.logoUrl(item, 500)
-        if (logo != null) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = preview.video.value }
-                    .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC090A0E))),
-            )
-            // Sized from the tile itself (a fixed size looked tiny on a big tile) and pinned to its bottom-left corner.
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).graphicsLayer { alpha = preview.video.value }) {
-                val w = minOf(maxWidth * 0.5f, maxOf(logoMaxWidth, maxWidth * 0.42f))
-                val h = minOf(maxHeight * 0.3f, maxOf(logoMaxHeight, maxHeight * 0.26f))
-                LogoImage(logo, modifier = Modifier.align(Alignment.BottomStart), area = maxOf(logoArea, w.value * h.value * 0.55f), maxWidth = w, maxHeight = h)
+    Box(
+        Modifier.matchParentSize().onPlaced { c ->
+            val a = preview.anchor
+            if (a == null || a.key != tileKey || a.coords !== c) {
+                preview.anchor = PreviewController.Anchor(tileKey, item, c, logoArea, logoMaxWidth, logoMaxHeight, inset)
             }
-        }
-    }
+        },
+    )
+    DisposableEffect(tileKey) { onDispose { if (preview.anchor?.key == tileKey) preview.anchor = null } }
 }
 
-/** The clip, filling its tile (cropped to the tile's shape, not squashed). */
+/** How far inside a tile the clip is drawn: the width of the selection ring, so the ring always stays on top of the clip. */
+private val RingInset = 2.dp
+
+/**
+ * The preview clip, its shade and the title's logo, drawn over the tile that has the preview (see [PreviewSlot]). Put once
+ * over the whole of Home, above the rows. It is moved (never rebuilt) when the preview moves to another tile, and is only
+ * drawn while a clip is showing.
+ */
 @Composable
-private fun PreviewVideo(player: ExoPlayer, alpha: () -> Float) {
+internal fun PreviewOverlay(preview: PreviewController, repo: Repo) {
+    val player = preview.player ?: return
+    val own = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    // Last size given to the clip, kept while it is hidden so the video view is not resized for nothing.
+    val lastSize = remember { IntArray(2) { 1 } }
     fun ratioOf(v: VideoSize) = if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else null
     var videoRatio by remember { mutableFloatStateOf(ratioOf(player.videoSize) ?: (16f / 9f)) }
     DisposableEffect(player) {
@@ -418,14 +476,61 @@ private fun PreviewVideo(player: ExoPlayer, alpha: () -> Float) {
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }, contentAlignment = Alignment.Center) {
-        val tileRatio = maxWidth / maxHeight
-        val videoWidth = if (videoRatio > tileRatio) maxHeight * videoRatio else maxWidth
-        val videoHeight = if (videoRatio > tileRatio) maxHeight else maxWidth / videoRatio
-        AndroidView(
-            factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
-            onRelease = { runCatching { player.clearVideoTextureView(it) } },
-            modifier = Modifier.requiredSize(videoWidth, videoHeight),
-        )
+    Box(Modifier.fillMaxSize().onPlaced { own[0] = it }) {
+        Box(
+            Modifier
+                .layout { m, _ ->
+                    // Read here (not while composing) so a move or a fade only places this box again.
+                    val a = preview.anchor
+                    val showing = preview.video.value > 0f
+                    val target = a?.coords?.takeIf { showing && preview.activeKey == a.key && it.isAttached }
+                    val me = own[0]?.takeIf { it.isAttached }
+                    if (target == null || me == null) {
+                        val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(lastSize[0], lastSize[1]))
+                        layout(0, 0) { p.place(-20_000, 0) }
+                    } else {
+                        // The tile's picture area as it is drawn (its focus zoom included), less the ring.
+                        val r = me.localBoundingBoxOf(target, clipBounds = false)
+                        val scale = if (target.size.width > 0) r.width / target.size.width else 1f
+                        val inset = RingInset.toPx() * scale
+                        val w = (r.width - 2 * inset).roundToInt().coerceAtLeast(1)
+                        val h = (r.height - 2 * inset).roundToInt().coerceAtLeast(1)
+                        lastSize[0] = w; lastSize[1] = h
+                        val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                        layout(0, 0) { p.place((r.left + inset).roundToInt(), (r.top + inset).roundToInt()) }
+                    }
+                }
+                .graphicsLayer {
+                    alpha = preview.video.value
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                    clip = true
+                },
+        ) {
+            // The clip, filling the tile (cropped to the tile's shape, not squashed).
+            AndroidView(
+                factory = { ctx -> TextureView(ctx).also { preview.lendSurface(it) } },
+                modifier = Modifier.layout { m, c ->
+                    val w = c.maxWidth; val h = c.maxHeight
+                    val ratio = videoRatio
+                    val tileRatio = w / h.toFloat()
+                    val vw = if (ratio > tileRatio) (h * ratio).roundToInt() else w
+                    val vh = if (ratio > tileRatio) h else (w / ratio).roundToInt()
+                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(vw.coerceAtLeast(1), vh.coerceAtLeast(1)))
+                    layout(w, h) { p.place((w - p.width) / 2, (h - p.height) / 2) }
+                },
+            )
+            // A title with no thumbnail of its own already carries its logo; the rest bring it in with the clip.
+            val a = preview.anchor
+            val logo = a?.item?.takeIf { repo.hasThumb(it) }?.let { repo.logoUrl(it, 500) }
+            if (a != null && logo != null) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC090A0E))))
+                // Sized from the tile itself (a fixed size looked tiny on a big tile) and pinned to its bottom-left corner.
+                BoxWithConstraints(Modifier.fillMaxSize().padding((a.inset - RingInset).coerceAtLeast(0.dp))) {
+                    val w = minOf(maxWidth * 0.5f, maxOf(a.logoMaxWidth, maxWidth * 0.42f))
+                    val h = minOf(maxHeight * 0.3f, maxOf(a.logoMaxHeight, maxHeight * 0.26f))
+                    LogoImage(logo, modifier = Modifier.align(Alignment.BottomStart), area = maxOf(a.logoArea, w.value * h.value * 0.55f), maxWidth = w, maxHeight = h)
+                }
+            }
+        }
     }
 }
