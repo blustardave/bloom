@@ -21,13 +21,18 @@ android {
         // Each automatic build gets a higher number, so updates install over the top.
         // The build number: the GitHub Actions run number plus 236, because the repository was recreated on 23 Nov 2026 and its
         // run numbers started again at 1 while the old repository had reached 236 (CI sets BLOOM_BUILD; see build.yaml).
-        val build = System.getenv("BLOOM_BUILD")?.toIntOrNull() ?: 1
+        val ciBuild = System.getenv("BLOOM_BUILD")?.toIntOrNull()
+        // Builds made on the owner's Mac (scripts/firestick.sh) borrow the newest CI build number with -PbloomLocalBuild=N,
+        // so they install over a CI build and the next CI build installs over them. Plain local builds get 1.
+        val localBuild = (findProperty("bloomLocalBuild") as String?)?.toIntOrNull()
+        val build = ciBuild ?: localBuild ?: 1
         versionCode = build
         // Shown as e.g. "0.2.3": 0.2 is the Bloom series, and the last number counts the builds since it began (run 49
         // = 0.2.0). Start a new series by bumping SERIES and setting SERIES_START to that build's run number.
+        // Anything not built by CI ends in "-local" (shown in Settings), so it can't be mistaken for a GitHub build.
         val series = "0.3"
         val seriesStart = 83
-        versionName = "$series.${(build - seriesStart).coerceAtLeast(0)}"
+        versionName = "$series.${(build - seriesStart).coerceAtLeast(0)}" + if (ciBuild == null) "-local" else ""
         // Fire TV and Android TV devices are ARM; leaving out the x86 copies of the FFmpeg decoder makes the APK smaller.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

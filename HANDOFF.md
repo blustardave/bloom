@@ -30,8 +30,8 @@ the Fire Stick treat Bloom as a different app: sign-in and settings lost). Kotli
 
 - **Local builds work on the owner's Mac** (since 9 Dec 2026): Android Studio + SDK installed, `local.properties` points at
   `~/Library/Android/sdk`. With `JAVA_HOME` set to Android Studio's Java (see CLAUDE.md), `./gradlew assembleRelease` builds
-  in about 2 minutes, so compile errors can be caught before pushing. Local APKs are versionCode 1 and won't install over
-  a CI build: the owner still installs the CI APK. (Cloud sessions still can't compile: no Google Maven access.)
+  in about 2 minutes, so compile errors can be caught before pushing. `scripts/firestick.sh` builds and installs on the
+  Fire Stick in one go, as `0.3.N-local` (see CLAUDE.md). (Cloud sessions still can't compile: no Google Maven access.)
 - **GitHub Actions builds every push to `main`** (`.github/workflows/build.yaml`): read the job log for `e: ` lines. Useful:
   `gh api repos/blustardave/bloom/actions/runs --jq '.workflow_runs[0]'`, then
   `gh api repos/blustardave/bloom/actions/jobs/<id>/logs | grep -E '^.{29}e: '`. The log also prints

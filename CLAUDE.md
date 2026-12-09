@@ -33,7 +33,15 @@ invented names and titles.
 - **Local (owner's Mac):** Android Studio is installed; the SDK is at `~/Library/Android/sdk` (`local.properties`, gitignored).
   Use Android Studio's Java: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`, then
   `./gradlew assembleRelease` (about 2 min). Use this to check code compiles before pushing.
-- Local APKs get versionCode 1, so they won't install over a CI build on the Fire Stick. The owner installs the CI build.
+- **`scripts/firestick.sh`** builds locally and installs on the Fire Stick in one go (connect → build → `adb install -r` →
+  `cmd package compile -m speed`). The stick's address is `firestick.ip` in `local.properties`, never in the repo. On
+  "No route to host" it runs `adb kill-server` and retries once.
+- Local builds are named `0.3.N-local` (Settings shows it). The script passes `-PbloomLocalBuild=N` = the newest GitHub run
+  + 236 (or the stick's versionCode if higher), so it installs over a CI build and the next CI build installs over it. Only
+  CI sets `BLOOM_BUILD`; a plain `./gradlew assembleRelease` gets versionCode 1 (won't install over anything).
+- adb from Claude's own shell is blocked by macOS Local Network privacy ("No route to host" although ping works). Fix:
+  start adb's server from Terminal (`open -a Terminal scripts/firestick.sh`, or any adb command run in Terminal); once that
+  server is running, the script also works from Claude's shell. Don't `adb kill-server` from Claude's shell then.
 - **CI:** every push to `main` builds (`.github/workflows/build.yaml`, only the apps whose files changed). APK
   `bloom-release.apk` goes to the `latest` release. Read failures with
   `gh api repos/blustardave/bloom/actions/runs --jq '.workflow_runs[0]'`, then

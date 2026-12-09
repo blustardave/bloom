@@ -63,7 +63,10 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"  
 ```
 
 You need a `local.properties` file with `sdk.dir=/Users/<you>/Library/Android/sdk` (Android Studio creates it; it's not
-committed). The APK lands in `app/build/outputs/apk/release/`. Local builds have version code 1, so they won't install over a
-build from the release; uninstall first if you really want one on the Fire Stick (that loses sign-in and settings).
+committed). The APK lands in `app/build/outputs/apk/release/`.
+
+To build and put it straight on the Fire Stick, add `firestick.ip=<its address>` to `local.properties` and run
+`scripts/firestick.sh`. These builds show as "0.3.N-local" in Settings and install over GitHub builds (and the next GitHub
+build installs over them). A plain `./gradlew assembleRelease` build won't install over anything.
 
 Manrope font © The Manrope Project Authors, used under the SIL Open Font License (see `licenses/`).
